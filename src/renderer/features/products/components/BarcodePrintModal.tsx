@@ -60,7 +60,7 @@ export function BarcodePrintModal({
   const [printers, setPrinters] = useState<SystemPrinter[]>([]);
   const [selectedPrinter, setSelectedPrinter] = useState<string>('');
   const [selectedSizeId, setSelectedSizeId] = useState<string>('38x25');
-  const [storeName, setStoreName] = useState<string>('موبيكس');
+  const [storeName, setStoreName] = useState<string>('سيستمات');
 
   const previewSvgRef = useRef<SVGSVGElement | null>(null);
 
@@ -359,23 +359,23 @@ export function BarcodePrintModal({
       icon={<GlassIcon icon={Printer} size="sm" variant="primary" />}
       width={520}
     >
-      <form onSubmit={handlePrint} style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+      <form onSubmit={handlePrint} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {/* اختيار الطابعة وحالتها المباشرة (ظاهرة دائماً وواضحة) */}
         <div
           style={{
             padding: '12px 14px',
             borderRadius: 10,
-            backgroundColor: isSelectedOnline ? '#F5FAF7' : '#FEF2F2',
-            border: isSelectedOnline ? '1px solid #CDE5D8' : '1px solid #FECACA',
+            backgroundColor: isSelectedOnline ? 'var(--color-success-bg)' : 'var(--color-danger-bg)',
+            border: isSelectedOnline ? '1px solid var(--border-accent)' : '1px solid rgba(var(--color-danger-rgb), 0.3)',
             display: 'flex',
             flexDirection: 'column',
             gap: 10,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <label style={{ fontSize: 13, fontWeight: 700, color: '#1B2B24', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Printer size={15} style={{ color: isSelectedOnline ? '#059669' : '#DC2626' }} />
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <label style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Printer size={15} style={{ color: isSelectedOnline ? 'var(--color-success-text)' : 'var(--color-danger-text)' }} />
               <span>طابعة الباركود المحددة:</span>
             </label>
 
@@ -388,9 +388,9 @@ export function BarcodePrintModal({
                 style={{
                   padding: '5px 8px',
                   borderRadius: 6,
-                  border: '1px solid #262E3D',
-                  backgroundColor: '#0B0E14',
-                  color: '#FFB800',
+                  border: '1px solid var(--border-light)',
+                  backgroundColor: 'var(--bg-app)',
+                  color: 'var(--color-primary)',
                   fontSize: 11,
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -437,10 +437,10 @@ export function BarcodePrintModal({
               padding: '8px 10px',
               borderRadius: 7,
               border: isSelectedOnline ? '1.5px solid #10B981' : '1.5px solid #EF4444',
-              backgroundColor: '#0B0E14',
+              backgroundColor: 'var(--bg-app)',
               fontSize: 13,
               fontWeight: 700,
-              color: '#F8FAFC',
+              color: 'var(--text-main)',
               direction: 'ltr',
               textAlign: 'right',
             }}
@@ -497,7 +497,7 @@ export function BarcodePrintModal({
 
         {/* مقاس ورق الملصق */}
         <div>
-          <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: '#F8FAFC' }}>
+          <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 6, color: 'var(--text-main)' }}>
             مقاس ورق الملصق (Label Size):
           </label>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -511,12 +511,12 @@ export function BarcodePrintModal({
                   borderRadius: 6,
                   border:
                     selectedSizeId === size.id
-                      ? '1.5px solid #FFB800'
-                      : '1px solid #262E3D',
+                      ? '1.5px solid var(--color-primary)'
+                      : '1px solid var(--border-light)',
                   backgroundColor:
-                    selectedSizeId === size.id ? '#FFB800' : '#1C222D',
+                    selectedSizeId === size.id ? 'var(--color-primary)' : 'var(--bg-surface-soft)',
                   color:
-                    selectedSizeId === size.id ? '#0B0E14' : '#CBD5E1',
+                    selectedSizeId === size.id ? 'var(--bg-app)' : 'var(--text-secondary)',
                   fontSize: 11.5,
                   fontWeight: selectedSizeId === size.id ? 800 : 500,
                   cursor: 'pointer',
@@ -678,9 +678,9 @@ export function BarcodePrintModal({
                 style={{
                   padding: '8px 12px',
                   borderRadius: 6,
-                  border: copies === preset ? '1.5px solid #FFB800' : '1px solid #262E3D',
-                  backgroundColor: copies === preset ? '#FFB800' : '#1C222D',
-                  color: copies === preset ? '#0B0E14' : '#CBD5E1',
+                  border: copies === preset ? '1.5px solid var(--color-primary)' : '1px solid var(--border-light)',
+                  backgroundColor: copies === preset ? 'var(--color-primary)' : 'var(--bg-surface-soft)',
+                  color: copies === preset ? 'var(--bg-app)' : 'var(--text-secondary)',
                   fontWeight: copies === preset ? 800 : 600,
                   fontSize: 12,
                   cursor: 'pointer',

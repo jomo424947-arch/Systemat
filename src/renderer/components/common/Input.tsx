@@ -12,12 +12,12 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ label, error, icon, prefix, actionButton, className = '', ...props }, ref) => {
     const displayIcon = icon || prefix;
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: '100%' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
         {label && (
           <label
             style={{
               fontSize: 'var(--font-caption)',
-              fontWeight: 500,
+              fontWeight: 600,
               color: error ? 'var(--color-danger)' : 'var(--text-secondary)',
             }}
           >
@@ -29,11 +29,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             <div
               style={{
                 position: 'absolute',
-                right: 12,
+                insetInlineStart: 12,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#6B726E',
+                color: 'var(--text-muted)',
                 pointerEvents: 'none',
               }}
             >
@@ -45,8 +45,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             className={`in ${error ? 'animate-shake' : ''} ${className}`}
             {...props}
             style={{
-              paddingRight: displayIcon ? 40 : 14,
-              paddingLeft: actionButton ? 44 : 14,
+              paddingInlineStart: displayIcon ? 38 : 13,
+              paddingInlineEnd: actionButton ? 44 : 13,
               borderColor: error ? 'var(--color-danger)' : undefined,
               ...props.style,
             }}
@@ -55,7 +55,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             <div
               style={{
                 position: 'absolute',
-                left: 6,
+                insetInlineEnd: 6,
                 display: 'flex',
                 alignItems: 'center',
               }}
@@ -68,7 +68,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           <span
             style={{
               fontSize: 'var(--font-badge)',
-              color: 'var(--color-danger)',
+              color: 'var(--color-danger-text)',
               fontWeight: 500,
             }}
           >

@@ -36,7 +36,12 @@ export class PurchasesService {
    * توليد رقم فاتورة شراء تسلسلي تلقائي
    */
   private generateInvoiceNumber(txDb: Database.Database): string {
-    txDb.prepare("UPDATE counters SET value = value + 1 WHERE name = 'purchase_seq'").run();
+    txDb
+      .prepare(`
+        INSERT INTO counters (name, value) VALUES ('purchase_seq', 1)
+        ON CONFLICT(name) DO UPDATE SET value = value + 1
+      `)
+      .run();
     const row = txDb.prepare("SELECT value FROM counters WHERE name = 'purchase_seq'").get() as {
       value: number;
     };

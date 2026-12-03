@@ -835,6 +835,49 @@ export class RepairsService {
         readyAtSql = ", ready_at = datetime('now')";
       }
 
+      // عند إلغاء تذكرة صيانة: إعادة جميع قطع الغيار المستهلكة للمخزون ورد العربون للعميل من الخزينة
+      if (newStatus === 'cancelled') {
+        const parts = db
+          .prepare('SELECT * FROM repair_parts WHERE repair_id = ?')
+          .all(id) as Array<{ id: number; batch_id: number | null; qty: number; item_name: string }>;
+
+        for (const p of parts) {
+          if (p.batch_id) {
+            db.prepare(`
+              INSERT INTO stock_movements (batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+              VALUES (?, 'adjust_in', ?, 'repair_cancel', ?, ?, ?, datetime('now'))
+            `).run(
+              p.batch_id,
+              Math.abs(p.qty),
+              id,
+              effectiveUserId,
+              `إعادة قطعة غيار [${p.item_name}] لإلغاء أمر الصيانة [${existing.repairCode}]`
+            );
+          }
+        }
+        db.prepare('DELETE FROM repair_parts WHERE repair_id = ?').run(id);
+        db.prepare('UPDATE repair_orders SET parts_cost = 0, total_cost = labor_cost WHERE id = ?').run(id);
+
+        if ((existing.depositAmount || 0) > 0 && (existing.depositMethod || 'cash') === 'cash') {
+          const openShift = db
+            .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
+            .get() as { id: number } | undefined;
+          const targetShiftId = openShift?.id || existing.shiftId;
+          if (targetShiftId) {
+            db.prepare(`
+              INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
+              VALUES (?, ?, 'refund', ?, 'repair_cancel', ?, ?, datetime('now'))
+            `).run(
+              targetShiftId,
+              effectiveUserId,
+              -Math.abs(existing.depositAmount),
+              id,
+              `رد عربون صيانة ملغاة [${existing.repairCode}]`
+            );
+          }
+        }
+      }
+
       db.prepare(`
         UPDATE repair_orders
         SET status = ? ${readyAtSql}
@@ -881,20 +924,28 @@ export class RepairsService {
     const effectiveUserId = this.resolveUserId(db, userId);
 
     db.transaction(() => {
-      // تحديد الدفعة المناسبة لخصم المخزون
+      // تحديد الدفعة المناسبة وتكلفتها الفعلية لخصم المخزون وحساب ربح الصيانة بدقة
       let resolvedBatchId = input.batchId ?? null;
+      let resolvedUnitCost = Number(input.unitCost) || 0;
       if (!resolvedBatchId) {
         const availableBatch = db
-          .prepare('SELECT id FROM batches WHERE variant_id = ? AND qty_remaining >= ? ORDER BY id DESC LIMIT 1')
-          .get(input.variantId, input.qty) as { id: number } | undefined;
+          .prepare('SELECT id, unit_cost FROM batches WHERE variant_id = ? AND qty_remaining >= ? ORDER BY id DESC LIMIT 1')
+          .get(input.variantId, input.qty) as { id: number; unit_cost: number } | undefined;
         if (availableBatch) {
           resolvedBatchId = availableBatch.id;
+          if (resolvedUnitCost <= 0) resolvedUnitCost = availableBatch.unit_cost || 0;
         } else {
           const anyBatch = db
-            .prepare('SELECT id FROM batches WHERE variant_id = ? ORDER BY id DESC LIMIT 1')
-            .get(input.variantId) as { id: number } | undefined;
+            .prepare('SELECT id, unit_cost FROM batches WHERE variant_id = ? ORDER BY id DESC LIMIT 1')
+            .get(input.variantId) as { id: number; unit_cost: number } | undefined;
           resolvedBatchId = anyBatch ? anyBatch.id : null;
+          if (resolvedUnitCost <= 0 && anyBatch) resolvedUnitCost = anyBatch.unit_cost || 0;
         }
+      } else if (resolvedUnitCost <= 0) {
+        const bRow = db
+          .prepare('SELECT unit_cost FROM batches WHERE id = ?')
+          .get(resolvedBatchId) as { unit_cost: number } | undefined;
+        if (bRow) resolvedUnitCost = bRow.unit_cost || 0;
       }
 
       // 1. تسجيل قطعة الغيار
@@ -907,7 +958,7 @@ export class RepairsService {
         resolvedBatchId,
         input.itemName,
         input.qty,
-        input.unitCost,
+        resolvedUnitCost,
         input.unitPrice
       );
 

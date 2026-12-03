@@ -112,11 +112,22 @@ export class ReturnsService {
           );
         }
 
-        // سعر الوحدة الفعلي بعد الخصومات المسجلة على السطر بدقة دون فقد كسور القروش
-        const lineRefund =
+        // سعر الوحدة الفعلي بعد خصم السطر + توزيع الخصم العام وضريبة الفاتورة نسبياً بدقة
+        let lineRefund =
           item.qty === saleItem.qty
             ? saleItem.line_total
             : Math.round((saleItem.line_total * item.qty) / saleItem.qty);
+        if (sale.discount_amount > 0 && sale.subtotal > 0) {
+          const proportionalGlobalDiscount = Math.round(
+            (lineRefund * sale.discount_amount) / sale.subtotal
+          );
+          lineRefund = Math.max(0, lineRefund - proportionalGlobalDiscount);
+        }
+        if (sale.tax_amount > 0 && sale.subtotal > 0) {
+          const netSubtotal = Math.max(1, sale.subtotal - (sale.discount_amount || 0));
+          const proportionalTax = Math.round((lineRefund * sale.tax_amount) / netSubtotal);
+          lineRefund += proportionalTax;
+        }
         totalRefund += lineRefund;
         const unitRefund = Math.round(lineRefund / item.qty);
 
@@ -128,6 +139,31 @@ export class ReturnsService {
           batchId: saleItem.batch_id,
           unitRefund,
         });
+      }
+
+      // حماية سقف الاسترداد: لا يجوز أن يتجاوز مجموع مرتجعات الفاتورة إجمالي ما دُفع فيها
+      const prevRefundsRow = db
+        .prepare('SELECT COALESCE(SUM(total_refund), 0) as prev_total FROM returns WHERE sale_id = ?')
+        .get(input.sale_id) as { prev_total: number };
+      const maxRemainingRefund = Math.max(0, sale.total - (prevRefundsRow?.prev_total || 0));
+      if (totalRefund > maxRemainingRefund) {
+        totalRefund = maxRemainingRefund;
+      }
+
+      // حماية مرتجع الفواتير الآجلة: منع إخراج كاش من الدرج لفاتورة لم يدفع العميل فيها نقداً
+      if (input.refund_method === 'cash') {
+        const salePayments = db
+          .prepare('SELECT method, SUM(amount) as amt FROM sale_payments WHERE sale_id = ? GROUP BY method')
+          .all(input.sale_id) as Array<{ method: string; amt: number }>;
+        const creditAmt = salePayments.find((p) => p.method === 'credit')?.amt || 0;
+        const nonCreditAmt = salePayments
+          .filter((p) => p.method !== 'credit')
+          .reduce((s, p) => s + p.amt, 0);
+        if (creditAmt > 0 && nonCreditAmt === 0 && sale.customer_id) {
+          throw new Error(
+            'هذه الفاتورة بيعت بالآجل ولم يُدفع فيها مبلغ نقدي؛ يرجى اختيار الرد كرصيد/خصم من مديونية العميل.'
+          );
+        }
       }
 
       // 4. إنشاء سجل المرتجع
@@ -242,151 +278,177 @@ export class ReturnsService {
   }
 
   /**
-   * عملية الاستبدال الكاملة (مرتجع أصناف + شراء أصناف بديلة جديدة) داخل معاملة واحدة
+   * عملية الاستبدال الكاملة (مرتجع أصناف + شراء أصناف بديلة جديدة) داخل معاملة ذرية واحدة
    */
   public async createExchange(input: ExchangeInput): Promise<ExchangeResult> {
     const db = this.getDb();
     const salesService = new SalesService(db, this.auditService);
 
-    // 1. تنفيذ المرتجع مع ضبط طريقة الرد على 'exchange'
-    const returnInvoice = this.createReturnInternal(
-      {
-        ...input.return_input,
-        refund_method: 'exchange',
-      },
-      db
-    );
-
-    const refundAmount = returnInvoice.total_refund;
-
-    // 2. حساب إجمالي الأصناف الجديدة المراد شراؤها
-    let newSaleSubtotal = 0;
-    const saleCartItems: Array<{
-      variant_id: number;
-      qty: number;
-      unit_price: number;
-      discount_amount: number;
-    }> = [];
-
-    for (const item of input.new_sale_items) {
-      const variant = db
-        .prepare('SELECT sale_price FROM product_variants WHERE id = ?')
-        .get(item.variant_id) as { sale_price: number } | undefined;
-
-      if (!variant) {
-        throw new Error(`الصنف الجديد رقم ${item.variant_id} غير موجود`);
+    return db.transaction(() => {
+      // 0. تحديد أو فتح الوردية الفعالة مرة واحدة لكل من المرتجع والبيع الجديد
+      let shiftId = input.shift_id;
+      if (shiftId) {
+        const shiftExists = db
+          .prepare("SELECT id FROM shifts WHERE id = ? AND status = 'open'")
+          .get(shiftId);
+        if (!shiftExists) shiftId = undefined;
+      }
+      if (!shiftId) {
+        const openShift = db
+          .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
+          .get() as { id: number } | undefined;
+        if (openShift) {
+          shiftId = openShift.id;
+        } else {
+          const shiftUuid = crypto.randomUUID();
+          const shiftRes = db
+            .prepare(
+              "INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, notes) VALUES (?, ?, 0, 'open', datetime('now'), 'وردية تلقائية')"
+            )
+            .run(shiftUuid, input.user_id);
+          shiftId = Number(shiftRes.lastInsertRowid);
+        }
       }
 
-      const itemTotal = variant.sale_price * item.qty - (item.discount_amount ?? 0);
-      newSaleSubtotal += itemTotal;
-      saleCartItems.push({
-        variant_id: item.variant_id,
-        qty: item.qty,
-        unit_price: variant.sale_price,
-        discount_amount: item.discount_amount ?? 0,
-      });
-    }
-
-    // 3. تحديد فرق السعر والتسوية المالية
-    const priceDifference = newSaleSubtotal - refundAmount;
-    let newSaleId: number | undefined;
-    let actionTaken: 'customer_paid' | 'customer_refunded' | 'even_exchange';
-
-    const payments: Array<{ method: 'cash' | 'card' | 'wallet' | 'credit'; amount: number }> = [];
-
-    if (priceDifference > 0) {
-      // العميل يدفع الفرق الإضافي
-      actionTaken = 'customer_paid';
-      payments.push({
-        method: 'cash',
-        amount: refundAmount,
-      });
-      payments.push({
-        method: (input.difference_payment_method as any) ?? 'cash',
-        amount: priceDifference,
-      });
-    } else if (priceDifference < 0) {
-      // المتجر يرد الفارق نقداً للعميل
-      actionTaken = 'customer_refunded';
-      payments.push({
-        method: 'cash',
-        amount: newSaleSubtotal,
-      });
-    } else {
-      // تعادل متساوي
-      actionTaken = 'even_exchange';
-      payments.push({
-        method: 'cash',
-        amount: newSaleSubtotal,
-      });
-    }
-
-    // 4. إنشاء فاتورة المبيعات الجديدة إذا وُجدت أصناف
-    let shiftId = input.shift_id;
-    if (shiftId) {
-      const shiftExists = db.prepare('SELECT id FROM shifts WHERE id = ?').get(shiftId);
-      if (!shiftExists) shiftId = undefined;
-    }
-    if (!shiftId) {
-      const openShift = db
-        .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
-        .get() as { id: number } | undefined;
-      if (openShift) {
-        shiftId = openShift.id;
-      } else {
-        const shiftUuid = crypto.randomUUID();
-        const shiftRes = db
-          .prepare("INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, notes) VALUES (?, ?, 0, 'open', datetime('now'), 'وردية تلقائية')")
-          .run(shiftUuid, input.user_id);
-        shiftId = Number(shiftRes.lastInsertRowid);
-      }
-    }
-
-    if (saleCartItems.length > 0) {
-      const newSale = await salesService.createSale(
+      // 1. تنفيذ المرتجع مع ضبط طريقة الرد على 'exchange' (بدون تضخيم حركات الخزنة)
+      const returnInvoice = this.createReturnInternal(
         {
-          items: saleCartItems,
-          payments,
-          discount_amount: 0,
-          notes: `استبدال مرتبط بمرتجع #${returnInvoice.id}`,
+          ...input.return_input,
+          shift_id: shiftId,
+          refund_method: 'exchange',
         },
-        input.user_id,
-        shiftId
+        db
       );
-      newSaleId = newSale.id;
-    }
 
-    // إذا كان هناك فارق نقدي مسترد للعميل، تسجيل حركة الخزنة
-    if (priceDifference < 0 && shiftId) {
-      db.prepare(`
-        INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
-        VALUES (?, ?, 'refund', ?, 'exchange_diff', ?, ?, datetime('now'))
-      `).run(
-        shiftId,
-        input.user_id,
-        -Math.abs(priceDifference),
-        returnInvoice.id,
-        `صرف فارق استبدال نقدي لصالح العميل لمرتجع #${returnInvoice.id}`
-      );
-    }
+      const refundAmount = returnInvoice.total_refund;
 
-    return {
-      return_invoice: returnInvoice,
-      new_sale_id: newSaleId,
-      price_difference: priceDifference,
-      action_taken: actionTaken,
-    };
+      // 2. حساب إجمالي الأصناف الجديدة المراد شراؤها (شاملاً الضريبة إن وُجدت)
+      let newSaleSubtotal = 0;
+      const saleCartItems: Array<{
+        variant_id: number;
+        qty: number;
+        unit_price: number;
+        discount_amount: number;
+      }> = [];
+
+      for (const item of input.new_sale_items) {
+        const variant = db
+          .prepare('SELECT sale_price FROM product_variants WHERE id = ?')
+          .get(item.variant_id) as { sale_price: number } | undefined;
+
+        if (!variant) {
+          throw new Error(`الصنف الجديد رقم ${item.variant_id} غير موجود`);
+        }
+
+        const itemTotal = variant.sale_price * item.qty - (item.discount_amount ?? 0);
+        newSaleSubtotal += itemTotal;
+        saleCartItems.push({
+          variant_id: item.variant_id,
+          qty: item.qty,
+          unit_price: variant.sale_price,
+          discount_amount: item.discount_amount ?? 0,
+        });
+      }
+
+      const taxRateSetting = db
+        .prepare("SELECT value FROM settings WHERE key = 'tax_rate'")
+        .get() as { value: string } | undefined;
+      const taxRate = parseFloat(taxRateSetting?.value ?? '0');
+      const newSaleTax = taxRate > 0 ? Math.round((newSaleSubtotal * taxRate) / 100) : 0;
+      const newSaleTotal = newSaleSubtotal + newSaleTax;
+
+      // 3. تحديد فرق السعر والتسوية المالية بدقة (صافي الفارق النقدي فقط بالخزنة لمنع التضخم والازدواجية)
+      const priceDifference = newSaleTotal - refundAmount;
+      let newSaleId: number | undefined;
+      let actionTaken: 'customer_paid' | 'customer_refunded' | 'even_exchange';
+
+      const payments: Array<{ method: 'cash' | 'card' | 'wallet' | 'credit'; amount: number }> = [];
+      const diffMethod = (input.difference_payment_method as any) ?? 'cash';
+
+      if (priceDifference > 0) {
+        actionTaken = 'customer_paid';
+        if (refundAmount > 0) {
+          payments.push({ method: 'cash', amount: refundAmount });
+        }
+        payments.push({ method: diffMethod, amount: priceDifference });
+      } else if (priceDifference < 0) {
+        actionTaken = 'customer_refunded';
+        payments.push({ method: 'cash', amount: newSaleTotal });
+      } else {
+        actionTaken = 'even_exchange';
+        payments.push({ method: 'cash', amount: newSaleTotal });
+      }
+
+      // 4. إنشاء فاتورة المبيعات الجديدة داخل نفس الـ Transaction الذري
+      if (saleCartItems.length > 0) {
+        const netCashInFromCustomer =
+          priceDifference > 0 && diffMethod === 'cash' ? priceDifference : 0;
+
+        const newSale = salesService.createSaleSync(
+          {
+            items: saleCartItems,
+            payments,
+            discount_amount: 0,
+            notes: `استبدال مرتبط بمرتجع #${returnInvoice.id}`,
+          },
+          input.user_id,
+          shiftId,
+          db,
+          { cashMovementOverrideAmount: netCashInFromCustomer }
+        );
+        newSaleId = newSale.id;
+      }
+
+      // 5. إذا كان الفارق سالباً (المتجر يرد الفرق للعميل)، تسجيل حركة استرداد وحيدة بقيمة الفارق الصافي
+      if (priceDifference < 0 && shiftId) {
+        db.prepare(`
+          INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
+          VALUES (?, ?, 'refund', ?, 'exchange_diff', ?, ?, datetime('now'))
+        `).run(
+          shiftId,
+          input.user_id,
+          -Math.abs(priceDifference),
+          returnInvoice.id,
+          `صرف فارق استبدال نقدي لصالح العميل لمرتجع #${returnInvoice.id}`
+        );
+      }
+
+      return {
+        return_invoice: returnInvoice,
+        new_sale_id: newSaleId,
+        price_difference: priceDifference,
+        action_taken: actionTaken,
+      };
+    })();
   }
 
   private createReturnInternal(input: CreateReturnInput, db: Database.Database): ReturnInvoice {
-    // التحقق من وجود الفاتورة
+    if (!input.items || input.items.length === 0) {
+      throw new Error('يجب تحديد البنود المراد إرجاعها');
+    }
+
     const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(input.sale_id) as any;
     if (!sale) throw new Error(`فاتورة المبيعات رقم ${input.sale_id} غير موجودة`);
+    if (sale.status === 'voided') {
+      throw new Error('لا يمكن عمل مرتجع أو استبدال لفاتورة بيع تم إلغاؤها بالكامل');
+    }
+
+    const windowSetting = db
+      .prepare("SELECT value FROM settings WHERE key = 'return_window_days'")
+      .get() as { value: string } | undefined;
+    const windowDays = windowSetting ? parseInt(windowSetting.value, 10) || 14 : 14;
+    const daysDiffRow = db
+      .prepare("SELECT CAST(julianday(date('now')) - julianday(date(?)) AS INTEGER) as days_diff")
+      .get(sale.created_at) as { days_diff: number };
+    if (daysDiffRow.days_diff > windowDays) {
+      throw new Error(`انتهت فترة السماح بالإرجاع والاستبدال المحددة بـ (${windowDays}) يوماً من تاريخ الفاتورة`);
+    }
 
     let totalRefund = 0;
     const validatedItems: any[] = [];
 
     for (const item of input.items) {
+      if (item.qty <= 0) throw new Error('كمية المرتجع يجب أن تكون أكبر من الصفر');
       const saleItem = db
         .prepare('SELECT * FROM sale_items WHERE id = ? AND sale_id = ?')
         .get(item.sale_item_id, input.sale_id) as any;
@@ -401,10 +463,21 @@ export class ReturnsService {
         throw new Error(`الكمية المرتجعة تتجاوز المتاح (${availableQty})`);
       }
 
-      const lineRefund =
+      let lineRefund =
         item.qty === saleItem.qty
           ? saleItem.line_total
           : Math.round((saleItem.line_total * item.qty) / saleItem.qty);
+      if (sale.discount_amount > 0 && sale.subtotal > 0) {
+        const proportionalGlobalDiscount = Math.round(
+          (lineRefund * sale.discount_amount) / sale.subtotal
+        );
+        lineRefund = Math.max(0, lineRefund - proportionalGlobalDiscount);
+      }
+      if (sale.tax_amount > 0 && sale.subtotal > 0) {
+        const netSubtotal = Math.max(1, sale.subtotal - (sale.discount_amount || 0));
+        const proportionalTax = Math.round((lineRefund * sale.tax_amount) / netSubtotal);
+        lineRefund += proportionalTax;
+      }
       totalRefund += lineRefund;
       const unitRefund = Math.round(lineRefund / item.qty);
 
@@ -446,30 +519,6 @@ export class ReturnsService {
           returnId,
           input.user_id,
           `مرتجع استبدال #${returnId}`
-        );
-      }
-    }
-
-    // تسجيل حركة الخزنة لمرتجع الاستبدال لمعادلة الفاتورة الجديدة
-    if (input.refund_method === 'exchange') {
-      let targetShiftId = input.shift_id;
-      if (!targetShiftId) {
-        const openShift = db
-          .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
-          .get() as { id: number } | undefined;
-        targetShiftId = openShift?.id;
-      }
-
-      if (targetShiftId) {
-        db.prepare(`
-          INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
-          VALUES (?, ?, 'refund', ?, 'exchange_return', ?, ?, datetime('now'))
-        `).run(
-          targetShiftId,
-          input.user_id,
-          -Math.abs(totalRefund),
-          returnId,
-          `استرداد مقابل استبدال بضاعة لمرتجع #${returnId}`
         );
       }
     }

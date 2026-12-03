@@ -98,9 +98,13 @@ describe('SettingsService (خدمة الإعدادات العامة)', () => {
     expect(deleted).toBe(true);
     expect(settingsService.get('custom_temp_key')).toBeNull();
 
-    // إعادة الضبط للافتراضي
-    settingsService.set('store_name', 'اسم تجريبي مؤقت');
+    // إعادة الضبط للافتراضي مع الحفاظ على هوية المتجر المسجل (store_name)
+    settingsService.set('store_name', 'اسم متجر العميل');
+    settingsService.set('auto_lock_minutes', '25');
+    settingsService.set('receipt_width_mm', '58');
     settingsService.resetDefaults();
-    expect(settingsService.get('store_name')).toBe('موبيكس - Mobix');
+    expect(settingsService.get('store_name')).toBe('اسم متجر العميل');
+    expect(settingsService.get('auto_lock_minutes')).toBe('5');
+    expect(settingsService.get('receipt_width_mm')).toBe('80');
   });
 });

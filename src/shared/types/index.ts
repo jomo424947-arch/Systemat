@@ -12,3 +12,5 @@ export * from './ipc.types';
 export * from './db-inspector.types';
 export * from './repairs.types';
 export * from './serials.types';
+export * from './systemat.types';
+export * from './admin.types';

@@ -58,25 +58,31 @@ export class ReportsService {
       `)
       .get() as { net_profit: number };
 
-    // 3. النواقص وحد الطلب
+    // 3. النواقص وحد الطلب (مع استبعاد الدفعات المنتهية والمنتجات المؤرشفة)
     const lowStockRow = db
       .prepare(`
         SELECT COUNT(*) AS cnt
         FROM product_variants pv
-        WHERE pv.is_active = 1 AND pv.min_stock > 0 AND (
+        JOIN products p ON pv.product_id = p.id
+        WHERE pv.is_active = 1 AND p.is_active = 1 AND pv.min_stock > 0 AND (
           SELECT COALESCE(SUM(b.qty_remaining), 0)
           FROM batches b
           WHERE b.variant_id = pv.id AND b.qty_remaining > 0
+            AND (b.expiry_date IS NULL OR b.expiry_date >= date('now'))
         ) <= pv.min_stock
       `)
       .get() as { cnt: number };
 
-    // 4. تواريخ الصلاحية القريبة (< 30 يوماً)
+    // 4. تواريخ الصلاحية القريبة (صالحة وتنتهي خلال 30 يوماً للأصناف النشطة فقط)
     const expiringSoonRow = db
       .prepare(`
         SELECT COUNT(*) AS cnt
         FROM batches b
-        WHERE b.qty_remaining > 0 AND b.expiry_date IS NOT NULL 
+        JOIN product_variants pv ON b.variant_id = pv.id
+        JOIN products p ON pv.product_id = p.id
+        WHERE b.qty_remaining > 0 AND pv.is_active = 1 AND p.is_active = 1
+          AND b.expiry_date IS NOT NULL
+          AND b.expiry_date >= date('now')
           AND b.expiry_date <= date('now', '+30 days')
       `)
       .get() as { cnt: number };
@@ -160,14 +166,14 @@ export class ReportsService {
     const startDate = filter?.startDate ?? new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
     const endDate = filter?.endDate ?? new Date().toISOString().slice(0, 10);
 
-    let cashierClause = '';
-    const queryParams: any[] = [startDate, endDate];
-    if (filter?.cashierId) {
-      cashierClause = 'AND s.user_id = ?';
-      queryParams.push(filter.cashierId);
-    }
+    const hasCashier = Boolean(filter?.cashierId);
+    const cashierClause = hasCashier ? 'AND s.user_id = ?' : '';
+    const cogsCashierClause = hasCashier ? 'AND s2.user_id = ?' : '';
+    const queryParams: any[] = hasCashier
+      ? [filter!.cashierId, startDate, endDate, filter!.cashierId]
+      : [startDate, endDate];
 
-    // استعلام تجميع المبيعات حسب التاريخ
+    // استعلام تجميع المبيعات حسب التاريخ (مع احترام فلتر الكاشير في COGS أيضاً)
     const salesRows = db
       .prepare(`
         SELECT 
@@ -182,6 +188,7 @@ export class ReportsService {
             FROM sale_items si
             JOIN sales s2 ON si.sale_id = s2.id
             WHERE date(s2.created_at) = date(s.created_at) AND s2.status = 'completed'
+              ${cogsCashierClause}
           ), 0) AS cogs
         FROM sales s
         WHERE s.status = 'completed'
@@ -193,15 +200,18 @@ export class ReportsService {
       `)
       .all(...queryParams) as any[];
 
-    // استعلام تجميع المرتجعات حسب التاريخ
+    // استعلام تجميع المرتجعات حسب التاريخ (مع احترام فلتر الكاشير)
+    const returnQueryParams: any[] = hasCashier ? [startDate, endDate, filter!.cashierId] : [startDate, endDate];
     const returnRows = db
       .prepare(`
-        SELECT date(created_at) AS ret_date, SUM(total_refund) AS total_returns
-        FROM returns
-        WHERE date(created_at) >= ? AND date(created_at) <= ?
+        SELECT date(r.created_at) AS ret_date, SUM(r.total_refund) AS total_returns
+        FROM returns r
+        JOIN sales s ON r.sale_id = s.id
+        WHERE date(r.created_at) >= ? AND date(r.created_at) <= ?
+          ${cashierClause}
         GROUP BY ret_date
       `)
-      .all(startDate, endDate) as { ret_date: string; total_returns: number }[];
+      .all(...returnQueryParams) as { ret_date: string; total_returns: number }[];
 
     const returnsMap = new Map<string, number>();
     for (const r of returnRows) {
@@ -533,12 +543,13 @@ export class ReportsService {
       `)
       .get(filter.startDate, filter.endDate) as { total: number };
 
-    // 5. مرتجعات النقد للزبائن
+    // 5. مرتجعات النقد للزبائن (مع استبعاد عكس الفواتير الملغاة لأن مبيعات النقد تستبعد الملغاة مسبقاً)
     const refundsRow = db
       .prepare(`
         SELECT COALESCE(SUM(ABS(amount)), 0) AS total
         FROM cash_movements
         WHERE type = 'refund'
+          AND (ref_type IS NULL OR ref_type != 'sale_void')
           AND date(created_at) >= ? AND date(created_at) <= ?
       `)
       .get(filter.startDate, filter.endDate) as { total: number };

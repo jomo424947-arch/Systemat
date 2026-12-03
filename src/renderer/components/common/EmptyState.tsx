@@ -35,17 +35,17 @@ export function EmptyState({
         textAlign: 'center',
         background: 'rgba(255, 184, 0, 0.03)',
         borderRadius: 16,
-        border: '1.5px dashed rgba(255, 184, 0, 0.25)',
+        border: '1.5px dashed var(--border-accent)',
         margin: '16px',
         ...style,
       }}
     >
       <GlassIcon icon={icon} size="2xl" variant={variant} glow style={{ marginBottom: 16 }} />
-      <h3 style={{ fontSize: 18, fontWeight: 800, color: '#F8FAFC', marginBottom: 8 }}>
+      <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-main)', marginBottom: 8 }}>
         {title}
       </h3>
       {description && (
-        <p style={{ fontSize: 14.5, color: '#CBD5E1', maxWidth: 480, lineHeight: 1.6, fontWeight: 500, marginBottom: actionLabel ? 22 : 0 }}>
+        <p style={{ fontSize: 14.5, color: 'var(--text-secondary)', maxWidth: 480, lineHeight: 1.6, fontWeight: 500, marginBottom: actionLabel ? 22 : 0 }}>
           {description}
         </p>
       )}
@@ -60,10 +60,10 @@ export function EmptyState({
             fontWeight: 800,
             borderRadius: 10,
             border: 'none',
-            background: 'linear-gradient(135deg, #FFB800 0%, #FFA800 100%)',
+            background: 'var(--color-primary)',
             color: '#000000',
             cursor: 'pointer',
-            boxShadow: '0 4px 16px rgba(255, 184, 0, 0.35)',
+            boxShadow: '0 4px 16px var(--border-accent)',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',

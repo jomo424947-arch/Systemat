@@ -1,16 +1,22 @@
 /**
- * خدمة استعادة النسخة الاحتياطية السحابية (Cloud Restore Service)
- * تدير: جلب رابط التحميل الموقع، تنزيل الملف، فك التشفير بـ AES-256-GCM،
- * فحص سلامة وتكامل البيانات (PRAGMA integrity_check)، عمل نسخة أمان محلية للقاعدة الحالية،
- * استبدال الملف وإعادة تشغيل التطبيق.
+ * خدمة استعادة النسخة الاحتياطية السحابية لمنصة سيستمات (Systemat Cloud Restore Service)
+ * تدير: التحقق من جلسة المالك السحابية، تنزيل الملف المشفر من حاوية systemat-backups،
+ * فك التشفير المحمول (عبر أي جهاز كمبيوتر للمالك) بـ AES-256-GCM،
+ * فحص سلامة وتكامل البيانات (PRAGMA integrity_check)، حفظ نسخة أمان محلية،
+ * واستبدال قاعدة بيانات المتجر المعزولة بأمان تام.
  */
 
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import Database from 'better-sqlite3';
-import { getDatabase, closeDatabase, getDefaultDatabasePath } from '../db/connection';
-import { getSupabaseClient, getCloudConfig } from './supabase-client';
+import {
+  getDatabase,
+  closeDatabase,
+  getTenantDatabasePath,
+  switchToTenantDatabase,
+} from '../db/connection';
+import { ensureCloudSession, getCloudConfig } from './supabase-client';
 import { cloudLicenseService } from './license.service';
 import { decryptBackupBuffer } from './cloud-crypto';
 
@@ -22,68 +28,78 @@ export interface RestoreResult {
 }
 
 export class CloudRestoreService {
-  /**
-   * استعادة قاعدة البيانات من نسخة سحابية محددة
-   */
+  private getTenantId(): string | null {
+    try {
+      const db = getDatabase();
+      const row = db
+        .prepare("SELECT value FROM sync_state WHERE key = 'tenant_id'")
+        .get() as { value: string } | undefined;
+      if (row?.value && row.value.trim()) return row.value.trim();
+    } catch {
+      // تجاهل
+    }
+    return cloudLicenseService.getLicenseId();
+  }
+
   async restoreFromCloud(backupId: string): Promise<RestoreResult> {
     const config = getCloudConfig();
     if (!config.isConfigured) {
       return { success: false, error: 'الخدمات السحابية غير مهيأة (.env غير مضبوط)' };
     }
 
-    const licenseStatus = cloudLicenseService.getLocalLicenseStatus();
-    if (!licenseStatus.licenseId) {
-      return { success: false, error: 'لا يوجد ترخيص معتمد لاستعادة النسخة' };
+    const tenantId = this.getTenantId();
+    if (!tenantId) {
+      return { success: false, error: 'لا يوجد متجر سحابي معتمد لاستعادة النسخة' };
     }
 
-    const client = getSupabaseClient();
-    if (!client) {
-      return { success: false, error: 'تعذر الاتصال بـ Supabase (أوفلاين)' };
+    const sessionInfo = await ensureCloudSession();
+    const client = sessionInfo.client;
+    if (!client || !sessionInfo.authenticated) {
+      return { success: false, error: 'يرجى تسجيل الدخول لحساب المتجر السحابي أولاً لاستعادة النسخة' };
     }
 
-    const licenseId = licenseStatus.licenseId;
-    const machineId = licenseStatus.machineId;
+    const machineId = cloudLicenseService.getMachineId();
 
     try {
-      // 1. طلب رابط التحميل الموقّع من الدالة السحابية get-backup-download-url
-      const { data: downloadInfo, error: funcError } = await client.functions.invoke('get-backup-download-url', {
-        body: {
-          license_id: licenseId,
-          machine_id: machineId,
-          backup_id: backupId,
-        },
-      });
+      const { data: backupRow, error: rowErr } = await client
+        .from('tenant_backups')
+        .select('*')
+        .eq('id', backupId)
+        .eq('tenant_id', tenantId)
+        .single();
 
-      if (funcError || !downloadInfo || !downloadInfo.download_url) {
+      if (rowErr || !backupRow?.storage_path) {
         return {
           success: false,
-          error: downloadInfo?.message || funcError?.message || 'فشل توليد رابط تحميل النسخة الموقّع',
+          error: rowErr?.message || 'لم يتم العثور على سجل النسخة الاحتياطية المطلوبة',
         };
       }
 
-      // 2. تنزيل محتوى الملف المشفر
-      const downloadRes = await fetch(downloadInfo.download_url);
-      if (!downloadRes.ok) {
+      const { data: blobData, error: dlErr } = await client.storage
+        .from('systemat-backups')
+        .download(backupRow.storage_path);
+
+      if (dlErr || !blobData) {
         return {
           success: false,
-          error: `فشل تنزيل ملف النسخة السحابية (كود الحالة: ${downloadRes.status})`,
+          error: dlErr?.message || 'فشل تنزيل ملف النسخة الاحتياطية من التخزين السحابي',
         };
       }
 
-      const arrayBuffer = await downloadRes.arrayBuffer();
+      const arrayBuffer = await blobData.arrayBuffer();
       const encryptedBuffer = Buffer.from(arrayBuffer);
 
-      // 3. فك التشفير وفك الضغط
-      const decryptedDbBuffer = decryptBackupBuffer(encryptedBuffer, licenseId, machineId);
+      // فك التشفير المحمول (مع دعم machine_id المسجل للنسخ القديمة على الأجهزة الجديدة)
+      const decryptedDbBuffer = decryptBackupBuffer(encryptedBuffer, tenantId, machineId, {
+        recordedMachineId: backupRow.machine_id || null,
+      });
 
-      // 4. كتابة الملف في مسار مؤقت لفحص سلامته
       const tempRestoredPath = path.join(
         os.tmpdir(),
-        `mobix_restore_check_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.db`
+        `systemat_restore_check_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.db`
       );
       fs.writeFileSync(tempRestoredPath, decryptedDbBuffer);
 
-      // 5. فحص سلامة وتكامل النسخة المستعادة عبر PRAGMA integrity_check
       const testDb = new Database(tempRestoredPath, { readonly: true });
       try {
         const integrity = testDb.pragma('integrity_check') as { integrity_check: string }[];
@@ -94,37 +110,40 @@ export class CloudRestoreService {
         testDb.close();
       }
 
-      // 6. إنشاء نسخة أمان محلية احتياطية من قاعدة البيانات الحالية قبل الاستبدال
-      const liveDbPath = getDefaultDatabasePath();
+      const liveDbPath = getTenantDatabasePath(tenantId);
+      const liveDir = path.dirname(liveDbPath);
+      if (!fs.existsSync(liveDir)) {
+        fs.mkdirSync(liveDir, { recursive: true });
+      }
       const safetyCopyPath = `${liveDbPath}.safety_pre_restore_${Date.now()}.bak`;
 
       if (fs.existsSync(liveDbPath)) {
         fs.copyFileSync(liveDbPath, safetyCopyPath);
-        console.log(`[CloudRestore] تم حفظ نسخة أمان محلية في: ${safetyCopyPath}`);
       }
 
-      // 7. إغلاق الاتصال الحالي واستبدال ملف قاعدة البيانات
       closeDatabase();
 
-      // حذف ملفات WAL و SHM القديمة لضمان بدء نظيف مع النسخة المستبدلة
-      const walPath = `${liveDbPath}-wal`;
-      const shmPath = `${liveDbPath}-shm`;
-      if (fs.existsSync(walPath)) {
-        try { fs.unlinkSync(walPath); } catch {}
-      }
-      if (fs.existsSync(shmPath)) {
-        try { fs.unlinkSync(shmPath); } catch {}
+      for (const suffix of ['-wal', '-shm']) {
+        const walOrShm = `${liveDbPath}${suffix}`;
+        if (fs.existsSync(walOrShm)) {
+          try {
+            fs.unlinkSync(walOrShm);
+          } catch {
+            // ignore
+          }
+        }
       }
 
-      // استبدال الملف الحي بالنسخة المستعادة
       fs.copyFileSync(tempRestoredPath, liveDbPath);
+      try {
+        fs.unlinkSync(tempRestoredPath);
+      } catch {
+        // ignore
+      }
 
-      // تنظيف الملف المؤقت
-      try { fs.unlinkSync(tempRestoredPath); } catch {}
+      // إعادة ربط الاتصال وترقية أي ترحيلات أحدث على النسخة المستعادة
+      switchToTenantDatabase(tenantId);
 
-      console.log('[CloudRestore] تمت استعادة قاعدة البيانات بنجاح، جاري إعادة تشغيل التطبيق...');
-
-      // 8. إعادة تشغيل التطبيق تلقائياً
       setTimeout(() => {
         try {
           // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -140,7 +159,7 @@ export class CloudRestoreService {
 
       return {
         success: true,
-        message: 'تمت استعادة البيانات بنجاح، جاري إعادة تشغيل النظام...',
+        message: 'تمت استعادة البيانات بنجاح، جاري إعادة تشغيل منصة سيستمات...',
         safetyCopyPath,
       };
     } catch (err: any) {
@@ -154,4 +173,3 @@ export class CloudRestoreService {
 }
 
 export const cloudRestoreService = new CloudRestoreService();
-

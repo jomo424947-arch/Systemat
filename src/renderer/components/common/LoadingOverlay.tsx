@@ -33,18 +33,18 @@ export function LoadingOverlay({
           alignItems: 'center',
           gap: 12,
           padding: '20px 32px',
-          backgroundColor: '#161B22',
+          backgroundColor: 'var(--bg-surface)',
           borderRadius: 14,
           boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
-          border: '1px solid #262E3D',
+          border: '1px solid var(--border-light)',
         }}
       >
         <Loader2
           size={32}
-          color="#FFB800"
+          color="var(--color-primary)"
           style={{ animation: 'spin 1s linear infinite' }}
         />
-        <span style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>{message}</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>{message}</span>
       </div>
       <style>{`
         @keyframes spin {

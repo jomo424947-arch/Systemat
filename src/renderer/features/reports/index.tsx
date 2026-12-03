@@ -30,14 +30,18 @@ export function ReportsScreen(): React.ReactElement {
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('today');
   const [isLoading, setIsLoading] = useState(false);
 
-  // إحصائيات حقيقية من قاعدة البيانات
+  // إحصائيات حقيقية من قاعدة البيانات (فصل مجمل الربح عن صافي الربح بعد المصروفات + كل وسائل الدفع)
   const [stats, setStats] = useState({
     totalSales: 0,
     invoiceCount: 0,
     avgTicket: 0,
-    totalProfit: 0,
+    grossProfit: 0,
+    netProfit: 0,
+    operatingExpenses: 0,
     cashSales: 0,
     cardSales: 0,
+    walletSales: 0,
+    creditSales: 0,
     discountsGiven: 0,
   });
 
@@ -62,64 +66,90 @@ export function ReportsScreen(): React.ReactElement {
       if (!electron) return;
 
       const { startDate, endDate } = getDateRange(period);
+      const periodDays = period === 'today' ? 1 : period === 'week' ? 7 : 30;
 
       // 1. استرجاع التقرير اليومي/الدوري
       const dailyRes = await electron.getDailyReport?.({ startDate, endDate });
       let totalSales = 0;
       let invoiceCount = 0;
-      let totalProfit = 0;
+      let grossProfit = 0;
       let discountsGiven = 0;
 
       if (dailyRes?.success && dailyRes.data?.totals) {
         const t = dailyRes.data.totals;
         totalSales = t.total_net_sales ?? 0;
         invoiceCount = t.total_invoices ?? 0;
-        totalProfit = t.total_gross_profit ?? 0;
+        grossProfit = t.total_gross_profit ?? 0;
         discountsGiven = t.total_discounts ?? 0;
       }
 
-      // 2. استرجاع توزيع طرق الدفع
+      // 1ب. استرجاع تقرير الأرباح والخسائر لفصل مجمل الربح عن صافي الربح بعد المصروفات
+      let netProfit = grossProfit;
+      let operatingExpenses = 0;
+      try {
+        const plRes = await electron.getProfitLossReport?.({ startDate, endDate });
+        if (plRes?.success && plRes.data) {
+          grossProfit = plRes.data.gross_profit ?? grossProfit;
+          netProfit = plRes.data.net_profit ?? grossProfit;
+          operatingExpenses = plRes.data.operating_expenses_total ?? 0;
+        }
+      } catch {
+        // للمدير غير المالك قد تكون الصلاحية مقيدة
+      }
+
+      // 2. استرجاع توزيع طرق الدفع (نقدي + بطاقات + محافظ + آجل)
       const paymentsRes = await electron.getPaymentMethodsReport?.({ startDate, endDate });
       let cashSales = 0;
       let cardSales = 0;
+      let walletSales = 0;
+      let creditSales = 0;
 
       if (paymentsRes?.success && Array.isArray(paymentsRes.data)) {
         paymentsRes.data.forEach((p: any) => {
           if (p.method === 'cash') cashSales += p.amount_piasters || 0;
           if (p.method === 'card') cardSales += p.amount_piasters || 0;
+          if (p.method === 'wallet') walletSales += p.amount_piasters || 0;
+          if (p.method === 'credit') creditSales += p.amount_piasters || 0;
         });
       }
 
-      // 3. استرجاع أكثر المنتجات مبيعاً
+      // 3. استرجاع أكثر المنتجات مبيعاً (مع فك تغليف top_sellers بشكل صحيح!)
       const topRes = await electron.getProductPerformanceReport?.({
-        startDate,
-        endDate,
-        limit: 10,
-        sortBy: 'revenue',
+        days: periodDays,
+        limit: 15,
       });
 
       let mappedTopProducts: TopProduct[] = [];
-      if (topRes?.success && Array.isArray(topRes.data)) {
-        mappedTopProducts = topRes.data
-          .filter((item: any) => (item.quantity_sold ?? 0) > 0)
+      const rawTopList = Array.isArray(topRes?.data)
+        ? topRes.data
+        : Array.isArray(topRes?.data?.top_sellers)
+          ? topRes.data.top_sellers
+          : [];
+
+      if (topRes?.success && rawTopList.length > 0) {
+        mappedTopProducts = rawTopList
+          .filter((item: any) => (item.units_sold ?? item.quantity_sold ?? 0) > 0)
           .map((item: any) => ({
-            name: item.name || 'منتج غير محدد',
+            name: item.product_name || item.name || 'منتج غير محدد',
             category: item.category_name || 'عام',
-            soldQty: item.quantity_sold ?? 0,
-            totalRevenue: item.total_revenue_piasters ?? 0,
+            soldQty: item.units_sold ?? item.quantity_sold ?? 0,
+            totalRevenue: item.revenue_piasters ?? item.total_revenue_piasters ?? 0,
           }));
       }
 
-      // حساب متوسط الفاتورة
       const avgTicket = invoiceCount > 0 ? Math.round(totalSales / invoiceCount) : 0;
 
       setStats({
         totalSales,
         invoiceCount,
         avgTicket,
-        totalProfit,
+        grossProfit,
+        netProfit,
+        operatingExpenses,
         cashSales,
         cardSales,
+        walletSales,
+        creditSales,
         discountsGiven,
       });
 
@@ -141,15 +171,19 @@ export function ReportsScreen(): React.ReactElement {
     try {
       const csvRows = [
         ['المؤشر', 'القيمة'],
-        ['إجمالي المبيعات (ج.م)', (stats.totalSales / 100).toFixed(2)],
+        ['إجمالي المبيعات', (stats.totalSales / 100).toFixed(2)],
         ['عدد الفواتير', stats.invoiceCount.toString()],
-        ['صافي الربح التقديري (ج.م)', (stats.totalProfit / 100).toFixed(2)],
-        ['متوسط الفاتورة (ج.م)', (stats.avgTicket / 100).toFixed(2)],
-        ['المبيعات النقدية كاش (ج.م)', (stats.cashSales / 100).toFixed(2)],
-        ['المبيعات بالفيزا والبطاقات (ج.م)', (stats.cardSales / 100).toFixed(2)],
-        ['إجمالي الخصومات (ج.م)', (stats.discountsGiven / 100).toFixed(2)],
+        ['مجمل الربح (قبل المصروفات)', (stats.grossProfit / 100).toFixed(2)],
+        ['المصروفات التشغيلية', (stats.operatingExpenses / 100).toFixed(2)],
+        ['صافي الربح الحقيقي (بعد المصروفات)', (stats.netProfit / 100).toFixed(2)],
+        ['متوسط الفاتورة', (stats.avgTicket / 100).toFixed(2)],
+        ['المبيعات النقدية (كاش)', (stats.cashSales / 100).toFixed(2)],
+        ['المبيعات بالبطاقات والفيزا', (stats.cardSales / 100).toFixed(2)],
+        ['مبيعات المحافظ الإلكترونية', (stats.walletSales / 100).toFixed(2)],
+        ['المبيعات الآجلة', (stats.creditSales / 100).toFixed(2)],
+        ['إجمالي الخصومات', (stats.discountsGiven / 100).toFixed(2)],
         [],
-        ['أكثر المنتجات مبيعاً', 'القسم', 'الكمية المباعة', 'الإيراد المحقق (ج.م)'],
+        ['أكثر المنتجات مبيعاً', 'القسم', 'الكمية المباعة', 'الإيراد المحقق'],
         ...topProducts.map((p) => [
           p.name,
           p.category,
@@ -175,20 +209,22 @@ export function ReportsScreen(): React.ReactElement {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
+    <div className="resp-screen-root" style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
       {/* شريط اختيار الفترة والتصدير */}
       <div
-        className="glass-card"
+        className="glass-card resp-toolbar"
         style={{
           padding: '12px 18px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          flexWrap: 'wrap',
+          gap: 10,
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
         }}
       >
-        <div style={{ display: 'flex', gap: 6, backgroundColor: '#0B0E14', border: '1px solid #262E3D', padding: 4, borderRadius: 10 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', backgroundColor: 'var(--bg-app)', border: '1px solid var(--border-light)', padding: 4, borderRadius: 10 }}>
           <button
             type="button"
             onClick={() => {
@@ -199,12 +235,12 @@ export function ReportsScreen(): React.ReactElement {
               padding: '8px 16px',
               borderRadius: 8,
               border: 'none',
-              background: period === 'today' ? '#FFB800' : 'transparent',
+              background: period === 'today' ? 'var(--color-primary)' : 'transparent',
               fontWeight: period === 'today' ? 800 : 600,
-              color: period === 'today' ? '#0B0E14' : '#94A3B8',
+              color: period === 'today' ? 'var(--bg-app)' : 'var(--text-muted)',
               cursor: 'pointer',
               fontSize: 13,
-              boxShadow: period === 'today' ? '0 2px 10px rgba(255, 184, 0, 0.35)' : 'none',
+              boxShadow: period === 'today' ? '0 2px 10px var(--border-accent)' : 'none',
               transition: 'all 0.2s ease',
             }}
           >
@@ -220,12 +256,12 @@ export function ReportsScreen(): React.ReactElement {
               padding: '8px 16px',
               borderRadius: 8,
               border: 'none',
-              background: period === 'week' ? '#FFB800' : 'transparent',
+              background: period === 'week' ? 'var(--color-primary)' : 'transparent',
               fontWeight: period === 'week' ? 800 : 600,
-              color: period === 'week' ? '#0B0E14' : '#94A3B8',
+              color: period === 'week' ? 'var(--bg-app)' : 'var(--text-muted)',
               cursor: 'pointer',
               fontSize: 13,
-              boxShadow: period === 'week' ? '0 2px 10px rgba(255, 184, 0, 0.35)' : 'none',
+              boxShadow: period === 'week' ? '0 2px 10px var(--border-accent)' : 'none',
               transition: 'all 0.2s ease',
             }}
           >
@@ -241,12 +277,12 @@ export function ReportsScreen(): React.ReactElement {
               padding: '8px 16px',
               borderRadius: 8,
               border: 'none',
-              background: period === 'month' ? '#FFB800' : 'transparent',
+              background: period === 'month' ? 'var(--color-primary)' : 'transparent',
               fontWeight: period === 'month' ? 800 : 600,
-              color: period === 'month' ? '#0B0E14' : '#94A3B8',
+              color: period === 'month' ? 'var(--bg-app)' : 'var(--text-muted)',
               cursor: 'pointer',
               fontSize: 13,
-              boxShadow: period === 'month' ? '0 2px 10px rgba(255, 184, 0, 0.35)' : 'none',
+              boxShadow: period === 'month' ? '0 2px 10px var(--border-accent)' : 'none',
               transition: 'all 0.2s ease',
             }}
           >
@@ -254,7 +290,7 @@ export function ReportsScreen(): React.ReactElement {
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Button
             variant="secondary"
             onClick={() => fetchReports()}
@@ -277,57 +313,60 @@ export function ReportsScreen(): React.ReactElement {
       </div>
 
       {/* بطاقات المؤشرات المالية الرئيسية */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
+      <div className="resp-grid-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>إجمالي المبيعات</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>إجمالي المبيعات</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
             {formatMoney(stats.totalSales)}
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>عدد الفواتير الصادرة</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>عدد الفواتير الصادرة</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
             {stats.invoiceCount} فاتورة
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>صافي الربح التقديري</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#10B981', marginTop: 4 }}>
-            {formatMoney(stats.totalProfit)}
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>صافي الربح (بعد المصروفات)</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: stats.netProfit >= 0 ? '#10B981' : '#EF4444', marginTop: 4 }}>
+            {formatMoney(stats.netProfit)}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+            مجمل الربح: {formatMoney(stats.grossProfit)} • مصروفات: {formatMoney(stats.operatingExpenses)}
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>متوسط الفاتورة للعميل</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>متوسط الفاتورة للعميل</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
             {formatMoney(stats.avgTicket)}
           </div>
         </div>
       </div>
 
       {/* قسم توزيع وسائل الدفع + المنتجات الأكثر مبيعاً */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 18, flex: 1, minHeight: 0 }}>
+      <div className="resp-split-2" style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 18, flex: 1, minHeight: 0 }}>
         {/* توزيع طرق الدفع */}
         <div
           className="glass-card"
           style={{
             padding: 20,
-            backgroundColor: '#161B22',
-            border: '1px solid #262E3D',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-light)',
             display: 'flex',
             flexDirection: 'column',
             gap: 16,
@@ -345,18 +384,18 @@ export function ReportsScreen(): React.ReactElement {
               style={{
                 padding: '14px 16px',
                 borderRadius: 12,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                border: '1px solid rgba(255, 184, 0, 0.35)',
+                backgroundColor: 'var(--color-primary-light)',
+                border: '1px solid var(--border-accent)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Coins size={18} color="#FFB800" />
-                <span style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>الدفع النقدي (كاش)</span>
+                <Coins size={18} color="var(--color-primary)" />
+                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>الدفع النقدي (كاش)</span>
               </div>
-              <div style={{ fontWeight: 800, fontSize: 16, color: '#FFB800' }}>
+              <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--color-primary)' }}>
                 {formatMoney(stats.cashSales)}
               </div>
             </div>
@@ -365,18 +404,18 @@ export function ReportsScreen(): React.ReactElement {
               style={{
                 padding: '14px 16px',
                 borderRadius: 12,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                border: '1px solid rgba(255, 184, 0, 0.35)',
+                backgroundColor: 'var(--color-primary-light)',
+                border: '1px solid var(--border-accent)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <CreditCard size={18} color="#FFB800" />
-                <span style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>البطاقات والفيزا (شبكة)</span>
+                <CreditCard size={18} color="var(--color-primary)" />
+                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>البطاقات والفيزا (شبكة)</span>
               </div>
-              <div style={{ fontWeight: 800, fontSize: 16, color: '#FFB800' }}>
+              <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--color-primary)' }}>
                 {formatMoney(stats.cardSales)}
               </div>
             </div>
@@ -385,17 +424,51 @@ export function ReportsScreen(): React.ReactElement {
               style={{
                 padding: '12px 16px',
                 borderRadius: 12,
-                backgroundColor: 'rgba(255, 184, 0, 0.06)',
-                border: '1px solid rgba(255, 184, 0, 0.25)',
+                backgroundColor: 'var(--bg-app)',
+                border: '1px solid var(--border-light)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
               }}
             >
-              <span style={{ fontSize: 13, color: '#FFB800', fontWeight: 700 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)' }}>المحافظ الإلكترونية (فودافون/إنستاباي)</span>
+              <span style={{ fontWeight: 800, fontSize: 15, color: '#8B5CF6' }}>
+                {formatMoney(stats.walletSales)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                padding: '12px 16px',
+                borderRadius: 12,
+                backgroundColor: 'var(--bg-app)',
+                border: '1px solid var(--border-light)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-main)' }}>المبيعات الآجلة (على الحساب)</span>
+              <span style={{ fontWeight: 800, fontSize: 15, color: '#F59E0B' }}>
+                {formatMoney(stats.creditSales)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                padding: '12px 16px',
+                borderRadius: 12,
+                backgroundColor: 'var(--color-primary-light)',
+                border: '1px solid var(--border-accent)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span style={{ fontSize: 13, color: 'var(--color-primary)', fontWeight: 700 }}>
                 إجمالي الخصومات الممنوحة
               </span>
-              <span style={{ fontWeight: 800, fontSize: 15, color: '#FFB800' }}>
+              <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--color-primary)' }}>
                 {formatMoney(stats.discountsGiven)}
               </span>
             </div>
@@ -408,8 +481,8 @@ export function ReportsScreen(): React.ReactElement {
           style={{
             padding: 0,
             overflow: 'hidden',
-            backgroundColor: '#161B22',
-            border: '1px solid #262E3D',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-light)',
             borderRadius: 14,
             display: 'flex',
             flexDirection: 'column',
@@ -418,20 +491,20 @@ export function ReportsScreen(): React.ReactElement {
           <div
             style={{
               padding: '16px 20px',
-              borderBottom: '1px solid #262E3D',
+              borderBottom: '1px solid var(--border-light)',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
-              backgroundColor: '#1C222D',
+              backgroundColor: 'var(--bg-surface-soft)',
             }}
           >
             <GlassIcon icon={Award} size="sm" variant="gold" glow />
-            <h3 style={{ fontSize: 16, fontWeight: 700, color: '#F8FAFC', margin: 0 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
               أكثر المنتجات مبيعاً وطلباً (Top Sellers)
             </h3>
           </div>
 
-          <div style={{ overflowY: 'auto', flex: 1 }}>
+          <div className="resp-table-scroll" style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
             {topProducts.length === 0 ? (
               <div
                 style={{
@@ -441,10 +514,10 @@ export function ReportsScreen(): React.ReactElement {
                   justifyContent: 'center',
                   padding: 48,
                   gap: 12,
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                 }}
               >
-                <Package size={42} opacity={0.4} color="#94A3B8" />
+                <Package size={42} opacity={0.4} color="var(--text-muted)" />
                 <div style={{ fontSize: 15, fontWeight: 600 }}>
                   لا توجد مبيعات مسجلة في هذه الفترة بعد
                 </div>
@@ -455,17 +528,17 @@ export function ReportsScreen(): React.ReactElement {
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
                 <thead>
-                  <tr style={{ background: '#1C222D', borderBottom: '1px solid #262E3D' }}>
-                    <th style={{ width: '8%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الترتيب</th>
-                    <th style={{ width: '42%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>اسم المنتج</th>
-                    <th style={{ width: '20%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>القسم</th>
-                    <th style={{ width: '15%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الكمية المباعة</th>
-                    <th style={{ width: '15%', padding: '12px 16px', textAlign: 'left', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الإيراد المحقق</th>
+                  <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)' }}>
+                    <th style={{ width: '8%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الترتيب</th>
+                    <th style={{ width: '42%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>اسم المنتج</th>
+                    <th style={{ width: '20%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>القسم</th>
+                    <th style={{ width: '15%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الكمية المباعة</th>
+                    <th style={{ width: '15%', padding: '12px 16px', textAlign: 'left', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الإيراد المحقق</th>
                   </tr>
                 </thead>
                 <tbody>
                   {topProducts.map((p, idx) => (
-                    <tr key={idx} style={{ borderBottom: '1px solid #262E3D' }}>
+                    <tr key={idx} style={{ borderBottom: '1px solid var(--border-light)' }}>
                       <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                         <span
                           style={{
@@ -484,7 +557,7 @@ export function ReportsScreen(): React.ReactElement {
                           {idx + 1}
                         </span>
                       </td>
-                      <td style={{ padding: '12px 16px', fontWeight: 700, color: '#F8FAFC' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-main)' }}>
                         {p.name}
                       </td>
                       <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-muted)' }}>

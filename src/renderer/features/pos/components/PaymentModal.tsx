@@ -31,6 +31,9 @@ interface PaymentModalProps {
   total: number; // بالقروش
   subtotal: number;
   discount: number;
+  taxAmount?: number;
+  taxRate?: number;
+  overrideToken?: string;
   cart: CartLineItem[];
   customerId?: number | null;
   customerName?: string;
@@ -55,6 +58,9 @@ export function PaymentModal({
   total,
   subtotal,
   discount,
+  taxAmount = 0,
+  taxRate = 0,
+  overrideToken,
   cart,
   customerId,
   customerName,
@@ -262,32 +268,50 @@ export function PaymentModal({
           amount: totalPiasters,
         });
       } else {
-        // split
-        if (parsedCash > 0) {
+        // split: خصم الفكة المردودة من النقدية ومنع تجاوز الآجل للمتبقي
+        const cashPiastersRaw = Math.round(parsedCash * 100);
+        const cardPiasters = Math.round(parsedCard * 100);
+        const walletPiasters = Math.round(parsedWallet * 100);
+        const creditPiasters = Math.round(parsedCredit * 100);
+
+        const nonCreditSum = cashPiastersRaw + cardPiasters + walletPiasters;
+        const maxCreditAllowed = Math.max(0, totalPiasters - nonCreditSum);
+        if (creditPiasters > maxCreditAllowed && nonCreditSum > 0) {
+          sounds.playError();
+          setError('مبلغ الآجل يتجاوز المتبقي الفعلي من الفاتورة');
+          setIsSubmitting(false);
+          return;
+        }
+
+        const totalSplitPaid = nonCreditSum + creditPiasters;
+        const splitChange = Math.max(0, totalSplitPaid - totalPiasters);
+        const netCashPiasters = Math.max(0, cashPiastersRaw - splitChange);
+
+        if (netCashPiasters > 0) {
           payments.push({
             method: 'cash' as const,
-            amount: Math.round(parsedCash * 100),
+            amount: netCashPiasters,
           });
         }
-        if (parsedCard > 0) {
+        if (cardPiasters > 0) {
           payments.push({
             method: 'card' as const,
-            amount: Math.round(parsedCard * 100),
+            amount: cardPiasters,
           });
         }
-        if (parsedWallet > 0) {
+        if (walletPiasters > 0) {
           const providerObj = WALLET_PROVIDERS.find((p) => p.id === selectedWalletProvider);
           const providerName = providerObj ? providerObj.label : 'محفظة';
           payments.push({
             method: 'wallet' as const,
-            amount: Math.round(parsedWallet * 100),
+            amount: walletPiasters,
             note: providerName,
           });
         }
-        if (parsedCredit > 0) {
+        if (creditPiasters > 0) {
           payments.push({
             method: 'credit' as const,
-            amount: Math.round(parsedCredit * 100),
+            amount: creditPiasters,
           });
         }
       }
@@ -311,7 +335,7 @@ export function PaymentModal({
         return;
       }
 
-      const res = await electron.createSale(salePayload);
+      const res = await electron.createSale(salePayload, undefined, undefined, overrideToken);
       if (res?.success) {
         sounds.playSaleSuccess();
         sounds.playCashRegister();
@@ -339,27 +363,29 @@ export function PaymentModal({
       icon={<GlassIcon icon={Coins} size="sm" variant="brand" />}
       width={600}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, direction: 'rtl' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* ملخص المبلغ الكلي */}
         <div
           style={{
-            background: 'linear-gradient(135deg, rgba(255, 184, 0, 0.1) 0%, rgba(22, 27, 34, 0.9) 100%)',
-            border: '1px solid rgba(255, 184, 0, 0.3)',
+            backgroundColor: 'var(--bg-surface-soft)',
+            border: '1px solid var(--border-accent)',
             borderRadius: 14,
             padding: '14px 18px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
           }}
         >
           <div>
-            <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>المبلغ الإجمالي المستحق</div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: '#FFB800' }}>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>المبلغ الإجمالي المستحق</div>
+            <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--color-primary)' }}>
               {formatMoney(total)}
             </div>
           </div>
 
-          <div style={{ textAlign: 'left', fontSize: 13, color: '#CBD5E1' }}>
+          <div style={{ textAlign: 'left', fontSize: 13, color: 'var(--text-secondary)' }}>
             <div>عدد الأصناف: {cart.length}</div>
             {discount > 0 && (
               <div style={{ color: '#EF4444', fontWeight: 700 }}>
@@ -370,7 +396,7 @@ export function PaymentModal({
         </div>
 
         {/* اختيار وسيلة الدفع - 5 أزرار رئيسية */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
+        <div className="resp-payment-methods" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
           {/* كاش */}
           <button
             type="button"
@@ -387,14 +413,14 @@ export function PaymentModal({
               gap: 6,
               padding: '12px 6px',
               borderRadius: 12,
-              border: method === 'cash' ? '2px solid #FFB800' : '1px solid #262E3D',
-              backgroundColor: method === 'cash' ? 'rgba(255, 184, 0, 0.16)' : '#0B0E14',
+              border: method === 'cash' ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+              backgroundColor: method === 'cash' ? 'var(--color-primary-light)' : 'var(--bg-app)',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
           >
             <GlassIcon icon={Banknote} size="sm" variant="gold" active={method === 'cash'} />
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC' }}>نقدي (كاش)</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>نقدي (كاش)</span>
           </button>
 
           {/* فيزا / بطاقة */}
@@ -413,14 +439,14 @@ export function PaymentModal({
               gap: 6,
               padding: '12px 6px',
               borderRadius: 12,
-              border: method === 'card' ? '2px solid #FFB800' : '1px solid #262E3D',
-              backgroundColor: method === 'card' ? 'rgba(255, 184, 0, 0.16)' : '#0B0E14',
+              border: method === 'card' ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+              backgroundColor: method === 'card' ? 'var(--color-primary-light)' : 'var(--bg-app)',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
           >
             <GlassIcon icon={CreditCard} size="sm" variant="gold" active={method === 'card'} />
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC' }}>بطاقة بنكية</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>بطاقة بنكية</span>
           </button>
 
           {/* محفظة ذكية */}
@@ -438,14 +464,14 @@ export function PaymentModal({
               gap: 6,
               padding: '12px 6px',
               borderRadius: 12,
-              border: method === 'wallet' ? '2px solid #FFB800' : '1px solid #262E3D',
-              backgroundColor: method === 'wallet' ? 'rgba(255, 184, 0, 0.16)' : '#0B0E14',
+              border: method === 'wallet' ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+              backgroundColor: method === 'wallet' ? 'var(--color-primary-light)' : 'var(--bg-app)',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
           >
             <GlassIcon icon={Smartphone} size="sm" variant="gold" active={method === 'wallet'} />
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC' }}>محفظة ذكية</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>محفظة ذكية</span>
           </button>
 
           {/* آجل (على الحساب) */}
@@ -463,14 +489,14 @@ export function PaymentModal({
               gap: 6,
               padding: '12px 6px',
               borderRadius: 12,
-              border: method === 'credit' ? '2px solid #FFB800' : '1px solid #262E3D',
-              backgroundColor: method === 'credit' ? 'rgba(255, 184, 0, 0.16)' : '#0B0E14',
+              border: method === 'credit' ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+              backgroundColor: method === 'credit' ? 'var(--color-primary-light)' : 'var(--bg-app)',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
           >
             <GlassIcon icon={FileText} size="sm" variant="gold" active={method === 'credit'} />
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC' }}>آجل (دين)</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>آجل (دين)</span>
           </button>
 
           {/* مجزأ / مختلط */}
@@ -488,14 +514,14 @@ export function PaymentModal({
               gap: 6,
               padding: '12px 6px',
               borderRadius: 12,
-              border: method === 'split' ? '2px solid #FFB800' : '1px solid #262E3D',
-              backgroundColor: method === 'split' ? 'rgba(255, 184, 0, 0.16)' : '#0B0E14',
+              border: method === 'split' ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+              backgroundColor: method === 'split' ? 'var(--color-primary-light)' : 'var(--bg-app)',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
           >
             <GlassIcon icon={Layers} size="sm" variant="gold" active={method === 'split'} />
-            <span style={{ fontSize: 12, fontWeight: 700, color: '#F8FAFC' }}>دفع مجزأ</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-main)' }}>دفع مجزأ</span>
           </button>
         </div>
 
@@ -503,7 +529,7 @@ export function PaymentModal({
         {method === 'cash' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
                 المبلغ المستلم نقداً من العميل:
               </label>
               <input
@@ -515,7 +541,7 @@ export function PaymentModal({
                   setError(null);
                 }}
                 className="in"
-                style={{ fontSize: 18, fontWeight: 700, height: 44, backgroundColor: '#0B0E14', color: '#FFB800', border: '1px solid #262E3D' }}
+                style={{ fontSize: 18, fontWeight: 700, height: 44, backgroundColor: 'var(--bg-app)', color: 'var(--color-primary)', border: '1px solid var(--border-light)' }}
                 autoFocus
               />
             </div>
@@ -529,12 +555,12 @@ export function PaymentModal({
                   style={{
                     padding: '5px 10px',
                     borderRadius: 8,
-                    border: '1px solid #262E3D',
-                    backgroundColor: '#0B0E14',
+                    border: '1px solid var(--border-light)',
+                    backgroundColor: 'var(--bg-app)',
                     fontSize: 12,
                     fontWeight: 700,
                     cursor: 'pointer',
-                    color: '#FFB800',
+                    color: 'var(--color-primary)',
                   }}
                 >
                   {opt.label} ({opt.val.toFixed(2)})
@@ -548,7 +574,7 @@ export function PaymentModal({
         {method === 'wallet' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
                 نوع المحفظة أو وسيلة التحويل:
               </label>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
@@ -560,9 +586,9 @@ export function PaymentModal({
                     style={{
                       padding: '8px 6px',
                       borderRadius: 8,
-                      border: selectedWalletProvider === prov.id ? '2px solid #FFB800' : '1px solid #262E3D',
-                      backgroundColor: selectedWalletProvider === prov.id ? 'rgba(255, 184, 0, 0.12)' : '#0B0E14',
-                      color: selectedWalletProvider === prov.id ? '#FFB800' : '#E2E8F0',
+                      border: selectedWalletProvider === prov.id ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+                      backgroundColor: selectedWalletProvider === prov.id ? 'var(--color-primary-light)' : 'var(--bg-app)',
+                      color: selectedWalletProvider === prov.id ? 'var(--color-primary)' : 'var(--text-secondary)',
                       fontSize: 12,
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -575,7 +601,7 @@ export function PaymentModal({
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
                 رقم هاتف العميل المحوّل منه أو كود العملية (اختياري):
               </label>
               <input
@@ -584,7 +610,7 @@ export function PaymentModal({
                 onChange={(e) => setWalletReference(e.target.value)}
                 placeholder="مثال: 01012345678 أو كود التحويل"
                 className="in"
-                style={{ fontSize: 14, height: 40, backgroundColor: '#0B0E14', border: '1px solid #262E3D' }}
+                style={{ fontSize: 14, height: 40, backgroundColor: 'var(--bg-app)', border: '1px solid var(--border-light)' }}
               />
             </div>
           </div>
@@ -596,8 +622,8 @@ export function PaymentModal({
             {customerData ? (
               <div
                 style={{
-                  backgroundColor: '#161B22',
-                  border: isCreditOverLimit ? '1px solid #EF4444' : '1px solid #262E3D',
+                  backgroundColor: 'var(--bg-surface)',
+                  border: isCreditOverLimit ? '1px solid #EF4444' : '1px solid var(--border-light)',
                   borderRadius: 12,
                   padding: 14,
                   display: 'flex',
@@ -607,10 +633,10 @@ export function PaymentModal({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <User size={18} color="#FFB800" />
-                    <span style={{ fontWeight: 700, color: '#F8FAFC' }}>{customerData.name}</span>
+                    <User size={18} color="var(--color-primary)" />
+                    <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{customerData.name}</span>
                     {customerData.phone && (
-                      <span style={{ fontSize: 12, color: '#94A3B8', direction: 'ltr' }}>{customerData.phone}</span>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)', direction: 'ltr' }}>{customerData.phone}</span>
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
@@ -621,10 +647,10 @@ export function PaymentModal({
                         setIsCustomerSelectOpen(true);
                       }}
                       style={{
-                        background: 'rgba(255, 184, 0, 0.15)',
-                        border: '1px solid rgba(255, 184, 0, 0.3)',
+                        background: 'var(--color-primary-light)',
+                        border: '1px solid var(--border-accent)',
                         borderRadius: 6,
-                        color: '#FFB800',
+                        color: 'var(--color-primary)',
                         fontSize: 11.5,
                         fontWeight: 700,
                         padding: '3px 8px',
@@ -661,16 +687,16 @@ export function PaymentModal({
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
-                  <div style={{ background: '#0B0E14', padding: '8px 12px', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#94A3B8' }}>المديونية السابقة:</div>
+                  <div style={{ background: 'var(--bg-app)', padding: '8px 12px', borderRadius: 8 }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>المديونية السابقة:</div>
                     <div style={{ fontSize: 15, fontWeight: 700, color: customerData.balance > 0 ? '#EF4444' : '#10B981' }}>
                       {formatMoney(customerData.balance)}
                     </div>
                   </div>
 
-                  <div style={{ background: '#0B0E14', padding: '8px 12px', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#94A3B8' }}>الحد الائتماني المسموح:</div>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: '#F8FAFC' }}>
+                  <div style={{ background: 'var(--bg-app)', padding: '8px 12px', borderRadius: 8 }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>الحد الائتماني المسموح:</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>
                       {customerData.credit_limit > 0 ? formatMoney(customerData.credit_limit) : 'غير محدد'}
                     </div>
                   </div>
@@ -700,8 +726,8 @@ export function PaymentModal({
             ) : (
               <div
                 style={{
-                  backgroundColor: 'rgba(255, 184, 0, 0.08)',
-                  border: '1px dashed rgba(255, 184, 0, 0.4)',
+                  backgroundColor: 'var(--color-primary-light)',
+                  border: '1px dashed var(--border-accent)',
                   borderRadius: 12,
                   padding: '16px 20px',
                   display: 'flex',
@@ -711,13 +737,13 @@ export function PaymentModal({
                   textAlign: 'center',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#FFB800' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--color-primary)' }}>
                   <Users size={22} />
-                  <span style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
                     البيع بالآجل يتطلب تحديد عميل مسجل
                   </span>
                 </div>
-                <p style={{ fontSize: 12, color: '#94A3B8', margin: 0 }}>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
                   يرجى اختيار عميل من المسجلين مسبقاً أو تسجيل عميل جديد لتسجيل مديونية هذه الفاتورة عليه
                 </p>
                 <Button
@@ -789,7 +815,7 @@ export function PaymentModal({
                 </label>
                 {selectedCustomerId ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: 11, color: '#FFB800', fontWeight: 600 }}>
+                    <span style={{ fontSize: 11, color: 'var(--color-primary)', fontWeight: 600 }}>
                       {customerData?.name || 'عميل محدد'}
                     </span>
                     <button
@@ -801,7 +827,7 @@ export function PaymentModal({
                       style={{
                         background: 'none',
                         border: 'none',
-                        color: '#94A3B8',
+                        color: 'var(--text-muted)',
                         cursor: 'pointer',
                         fontSize: 10,
                         textDecoration: 'underline',
@@ -820,7 +846,7 @@ export function PaymentModal({
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: '#FFB800',
+                      color: 'var(--color-primary)',
                       cursor: 'pointer',
                       fontSize: 11,
                       fontWeight: 600,
@@ -886,9 +912,9 @@ export function PaymentModal({
               type="checkbox"
               checked={printReceipt}
               onChange={(e) => setPrintReceipt(e.target.checked)}
-              style={{ width: 16, height: 16, accentColor: '#FFB800' }}
+              style={{ width: 16, height: 16, accentColor: 'var(--color-primary)' }}
             />
-            <AppIcon name="print" size={17} color="#FFB800" />
+            <AppIcon name="print" size={17} color="var(--color-primary)" />
             <span>طباعة الإيصال الحراري تلقائياً</span>
           </label>
         </div>

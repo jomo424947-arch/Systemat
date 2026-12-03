@@ -14,8 +14,8 @@ import { generateCode128Svg } from '../../../../shared/utils/barcode';
 import { Sale } from '../../../../shared/types/sales.types';
 import { sounds } from '../../../lib/sounds';
 import { useToast } from '../../../components/common/ToastContext';
+import { useSystemat } from '../../../lib/SystematContext';
 import { formatDateTimeArabic } from '../../../lib/formatters';
-import logoImg from '../../../assets/logo.png';
 
 interface InvoiceReceiptModalProps {
   isOpen: boolean;
@@ -33,19 +33,26 @@ export function InvoiceReceiptModal({
   autoPrint = false,
 }: InvoiceReceiptModalProps): React.ReactElement | null {
   const { success: toastSuccess, error: toastError } = useToast();
+  const { tenant, businessType } = useSystemat();
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSettingsLoaded, setIsSettingsLoaded] = useState(false);
   const [storeSettings, setStoreSettings] = useState({
-    storeName: 'موبيكس - Mobix',
-    storeAddress: 'شريكك الذكي لإدارة محلات الموبايلات',
-    storePhone: '01000000000',
+    storeName: tenant?.store_name || 'Systemat',
+    storeAddress: tenant?.store_address || '',
+    storePhone: tenant?.store_phone || '',
+    storeLogo: tenant?.store_logo || '',
+    showLogo: true,
+    showTaxNo: true,
     taxNumber: '',
-    receiptFooter: 'شكراً لتعاملكم مع موبيكس - ضمان وجودة في كل جهاز',
+    receiptHeader: 'أهلاً بكم في متجرنا',
+    receiptFooter: 'شكراً لزيارتكم ونسعد بخدمتكم دائماً',
+    returnWindowDays: 14,
+    widthMm: 80,
   });
 
   const hasAutoPrintedRef = useRef(false);
 
-  // جلب إعدادات المحل والعنوان والهاتف
+  // جلب إعدادات المحل والعنوان والهاتف والشعار
   useEffect(() => {
     if (!isOpen) {
       setIsSettingsLoaded(false);
@@ -57,14 +64,20 @@ export function InvoiceReceiptModal({
         const electron = (window as any).electron;
         if (electron?.getSettings) {
           const res = await electron.getSettings();
-          if (res?.success && res.data) {
-            const map = res.data;
+          const map = res?.data ?? (res?.success === undefined ? res : null);
+          if (map && typeof map === 'object') {
             setStoreSettings({
-              storeName: map.store_name || 'موبيكس (Mobix)',
-              storeAddress: map.store_address || 'شريكك الذكي لإدارة محلات الموبايلات',
-              storePhone: map.store_phone || map.store_whatsapp || '01000000000',
+              storeName: map.store_name || tenant?.store_name || 'Systemat',
+              storeAddress: map.store_address || tenant?.store_address || '',
+              storePhone: map.store_phone || map.store_whatsapp || tenant?.store_phone || '',
+              storeLogo: map.store_logo || tenant?.store_logo || '',
+              showLogo: map.receipt_show_logo !== '0' && map.receipt_show_logo !== 'false',
+              showTaxNo: map.receipt_show_tax_no !== '0' && map.receipt_show_tax_no !== 'false',
               taxNumber: map.tax_registration_no || map.tax_number || '',
-              receiptFooter: map.receipt_footer || 'شكراً لتعاملكم مع موبيكس - ضمان وجودة في كل جهاز',
+              receiptHeader: map.receipt_header || 'أهلاً بكم في متجرنا',
+              receiptFooter: map.receipt_footer || 'شكراً لزيارتكم ونسعد بخدمتكم دائماً',
+              returnWindowDays: Math.max(0, Number(map.return_window_days ?? 14) || 0),
+              widthMm: Number(map.receipt_width_mm) === 58 ? 58 : 80,
             });
           }
         }
@@ -76,7 +89,7 @@ export function InvoiceReceiptModal({
     };
 
     fetchSettings();
-  }, [isOpen]);
+  }, [isOpen, tenant]);
 
   // طباعة تلقائية في الخلفية بدون تعليق الواجهة بعد التأكد من اكتمال تحميل الإعدادات
   useEffect(() => {
@@ -173,21 +186,21 @@ export function InvoiceReceiptModal({
           width: '100%',
           maxWidth: 580,
           maxHeight: '92vh',
-          backgroundColor: '#161B22',
+          backgroundColor: 'var(--bg-surface)',
           borderRadius: 20,
           boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.5)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          border: '1.5px solid #262E3D',
+          border: '1.5px solid var(--border-light)',
         }}
       >
         {/* شريط الإجراءات والترويسة العلوية */}
         <div
           style={{
             padding: '14px 20px',
-            backgroundColor: '#1C222D',
-            borderBottom: '1.5px solid #262E3D',
+            backgroundColor: 'var(--bg-surface-soft)',
+            borderBottom: '1.5px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -196,7 +209,7 @@ export function InvoiceReceiptModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <GlassIcon icon={FileText} size="sm" variant="gold" />
             <div>
-              <div style={{ fontSize: 16, fontWeight: 800, color: '#F8FAFC' }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-main)' }}>
                 معاينة الفاتورة قبل الطباعة
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
@@ -257,32 +270,32 @@ export function InvoiceReceiptModal({
           >
             {/* 1. الشعار والترويسة */}
             <div style={{ textAlign: 'center', marginBottom: 12 }}>
-              <div
-                style={{
-                  width: 64,
-                  height: 64,
-                  borderRadius: '12px',
-                  margin: '0 auto 8px auto',
-                  padding: 2,
-                  background: 'linear-gradient(135deg, #FFB800 0%, #FF9500 100%)',
-                  boxShadow: '0 4px 14px rgba(255, 184, 0, 0.35)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <img
-                  src={logoImg}
-                  alt="Store Logo"
+              {storeSettings.showLogo && storeSettings.storeLogo && (
+                <div
                   style={{
-                    width: '100%',
-                    height: '100%',
-                    borderRadius: '10px',
-                    objectFit: 'cover',
-                    backgroundColor: '#0B0E14',
+                    width: 60,
+                    height: 60,
+                    borderRadius: 12,
+                    margin: '0 auto 8px auto',
+                    overflow: 'hidden',
+                    border: '1px solid #D1D5DB',
+                    backgroundColor: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
-                />
-              </div>
+                >
+                  <img
+                    src={storeSettings.storeLogo}
+                    alt={storeSettings.storeName}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                    }}
+                  />
+                </div>
+              )}
 
               <div
                 style={{
@@ -309,27 +322,29 @@ export function InvoiceReceiptModal({
                 </div>
               )}
 
-              {storeSettings.taxNumber && (
+              {storeSettings.showTaxNo && storeSettings.taxNumber && (
                 <div style={{ fontSize: 10.5, color: '#6B7280', marginTop: 1 }}>
                   الرقم الضريبي: <span style={{ fontFamily: 'monospace' }}>{storeSettings.taxNumber}</span>
                 </div>
               )}
 
-              <div
-                style={{
-                  display: 'inline-block',
-                  margin: '8px auto 0 auto',
-                  padding: '2px 12px',
-                  borderRadius: 20,
-                  border: '1px dashed #4B5563',
-                  fontSize: 10.5,
-                  fontWeight: 700,
-                  color: '#374151',
-                  backgroundColor: '#F9FAFB',
-                }}
-              >
-                ✦ أهلاً بكم في متجرنا ✦
-              </div>
+              {storeSettings.receiptHeader && (
+                <div
+                  style={{
+                    display: 'inline-block',
+                    margin: '8px auto 0 auto',
+                    padding: '2px 12px',
+                    borderRadius: 20,
+                    border: '1px dashed #4B5563',
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    color: '#374151',
+                    backgroundColor: '#F9FAFB',
+                  }}
+                >
+                  ✦ {storeSettings.receiptHeader} ✦
+                </div>
+              )}
             </div>
 
             {/* فاصل مزدوج */}
@@ -549,23 +564,29 @@ export function InvoiceReceiptModal({
                 ✦ {storeSettings.receiptFooter} ✦
               </div>
 
-              <div
-                style={{
-                  fontSize: 9.5,
-                  color: '#6B7280',
-                  border: '1px dashed #9CA3AF',
-                  borderRadius: 6,
-                  padding: '6px 8px',
-                  backgroundColor: '#F9FAFB',
-                  lineHeight: 1.4,
-                }}
-              >
-                <strong>سياسة الاستبدال والاسترجاع:</strong><br />
-                البضاعة المباعة تستبدل أو تسترجع خلال 14 يوماً مع إحضار أصل الفاتورة وبحالتها الأصلية غير المفتوحة.
-              </div>
+              {storeSettings.returnWindowDays > 0 && (
+                <div
+                  style={{
+                    fontSize: 9.5,
+                    color: '#6B7280',
+                    border: '1px dashed #9CA3AF',
+                    borderRadius: 6,
+                    padding: '6px 8px',
+                    backgroundColor: '#F9FAFB',
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <strong>سياسة الاستبدال والاسترجاع:</strong><br />
+                  البضاعة المباعة تستبدل أو تسترجع خلال {storeSettings.returnWindowDays} يوماً مع إحضار أصل الفاتورة وبحالتها الأصلية.
+                </div>
+              )}
 
               <div style={{ fontSize: 9, color: '#9CA3AF', marginTop: 6 }}>
-                نظام إدارة محلات التليفونات والاكسسوارات والصيانة | موبيكس - Mobix
+                {businessType === 'vet_pharmacy'
+                  ? 'نظام إدارة الصيدليات البيطرية (Vetra) | Systemat'
+                  : businessType === 'general_retail'
+                  ? 'نظام إدارة المبيعات والمخزون (Systemat Retail)'
+                  : 'نظام إدارة محلات الموبايلات والصيانة (Mobix) | Systemat'}
               </div>
             </div>
           </div>
@@ -575,8 +596,8 @@ export function InvoiceReceiptModal({
         <div
           style={{
             padding: '14px 20px',
-            backgroundColor: '#161B22',
-            borderTop: '1.5px solid #262E3D',
+            backgroundColor: 'var(--bg-surface)',
+            borderTop: '1.5px solid var(--border-light)',
             display: 'flex',
             gap: 10,
             alignItems: 'center',
@@ -598,7 +619,7 @@ export function InvoiceReceiptModal({
             }}
           >
             <Printer size={18} />
-            <span>طباعة الإيصال الحراري (80mm)</span>
+            <span>طباعة الإيصال الحراري ({storeSettings.widthMm}mm)</span>
           </Button>
 
           {/* زر طباعة عبر نافذة النظام القياسية */}

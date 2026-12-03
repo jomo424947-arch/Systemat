@@ -43,6 +43,15 @@ export interface SystemPrinterInfo {
   isThermalRecommended: boolean;
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export class BarcodePrinter {
   private db?: Database.Database;
   private printersCache: { data: SystemPrinterInfo[]; timestamp: number } | null = null;
@@ -65,9 +74,9 @@ export class BarcodePrinter {
       const row = db.prepare("SELECT value FROM settings WHERE key = 'store_name'").get() as
         | { value: string }
         | undefined;
-      return row?.value || 'موبيكس';
+      return row?.value?.trim() || 'Systemat';
     } catch {
-      return 'موبيكس';
+      return 'Systemat';
     }
   }
 
@@ -174,25 +183,25 @@ export class BarcodePrinter {
         labelItems.push(`
           <div class="label-card">
             <div class="header-row">
-              <span class="store-name">${storeName}</span>
+              <span class="store-name">${escapeHtml(storeName)}</span>
               ${item.variantName && item.variantName !== 'الافتراضي'
-            ? `<span class="variant-tag">${item.variantName}</span>`
+            ? `<span class="variant-tag">${escapeHtml(item.variantName)}</span>`
             : ''
           }
             </div>
 
-            <div class="product-title">${item.productName}</div>
+            <div class="product-title">${escapeHtml(item.productName)}</div>
 
             <div class="barcode-wrapper">
               <div class="barcode-svg-container">
                 ${barcodeSvg}
               </div>
-              <div class="barcode-digits">${item.barcode}</div>
+              <div class="barcode-digits">${escapeHtml(item.barcode)}</div>
             </div>
 
             <div class="footer-row">
               <span class="price-label">السعر:</span>
-              <span class="price-val">${item.priceFormatted}</span>
+              <span class="price-val">${escapeHtml(item.priceFormatted)}</span>
             </div>
           </div>
         `);

@@ -1,4 +1,4 @@
-export * from './LoginPage';
+export * from './SystematLoginPage';
 export * from './LockScreen';
 export * from './ManagerOverrideModal';
-export * from './InitialSetupWizard';
+export * from './SystematAuthGateway';

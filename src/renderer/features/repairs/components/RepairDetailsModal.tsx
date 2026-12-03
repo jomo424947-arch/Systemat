@@ -44,7 +44,7 @@ const STATUS_CONFIG: Record<
   received: { label: 'تم الاستلام', color: '#60A5FA', bg: 'rgba(96, 165, 250, 0.15)', border: '#3B82F6' },
   inspecting: { label: 'قيد الفحص', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.15)', border: '#D97706' },
   pending_approval: { label: 'بانتظار الموافقة', color: '#A855F7', bg: 'rgba(168, 85, 247, 0.15)', border: '#9333EA' },
-  in_progress: { label: 'جاري الإصلاح', color: '#FFB800', bg: 'rgba(255, 184, 0, 0.15)', border: '#FFB800' },
+  in_progress: { label: 'جاري الإصلاح', color: 'var(--color-primary)', bg: 'var(--color-primary-light)', border: 'var(--color-primary)' },
   ready: { label: 'جاهز للتسليم', color: '#10B981', bg: 'rgba(16, 185, 129, 0.15)', border: '#059669' },
   delivered: { label: 'تم التسليم والمحاسبة', color: '#34D399', bg: 'rgba(52, 211, 153, 0.15)', border: '#10B981' },
   cancelled: { label: 'ملغي / تعذر الإصلاح', color: '#EF4444', bg: 'rgba(239, 68, 68, 0.15)', border: '#DC2626' },
@@ -148,11 +148,18 @@ export function RepairDetailsModal({
   const handleSelectProduct = (product: any) => {
     const variant = product.variants?.[0];
     if (!variant) return;
+    const rawSalePrice = Number(variant.sale_price ?? variant.selling_price ?? variant.retail_price ?? 0);
+    const batchUnitCost =
+      variant.batches && variant.batches.length > 0
+        ? Number(variant.batches[0]?.unit_cost ?? 0)
+        : Number(variant.cost_price ?? 0);
     setSelectedVariant({
       ...variant,
       productName: product.name_ar,
+      resolvedCost: batchUnitCost,
+      resolvedVariantName: variant.name || variant.variant_name || '',
     });
-    setPartPricePounds((variant.retail_price / 100).toFixed(2));
+    setPartPricePounds(((Number.isFinite(rawSalePrice) ? rawSalePrice : 0) / 100).toFixed(2));
     setPartResults([]);
   };
 
@@ -166,7 +173,8 @@ export function RepairDetailsModal({
       return;
     }
 
-    const unitPrice = Math.round(parseFloat(partPricePounds) * 100);
+    const parsedPrice = parseFloat(partPricePounds);
+    const unitPrice = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.round(parsedPrice * 100) : 0;
 
     setIsAddingPart(true);
     try {
@@ -174,9 +182,11 @@ export function RepairDetailsModal({
         input: {
           repairId: order.id,
           variantId: selectedVariant.id,
-          itemName: `${selectedVariant.productName} - ${selectedVariant.variant_name || ''}`,
+          itemName: selectedVariant.resolvedVariantName
+            ? `${selectedVariant.productName} - ${selectedVariant.resolvedVariantName}`
+            : selectedVariant.productName,
           qty,
-          unitCost: selectedVariant.cost_price || 0,
+          unitCost: selectedVariant.resolvedCost || 0,
           unitPrice,
         },
         userId,
@@ -249,7 +259,7 @@ export function RepairDetailsModal({
           alignItems: 'center',
           justifyContent: 'center',
           zIndex: 1000,
-          color: '#FFB800',
+          color: 'var(--color-primary)',
         }}
       >
         جاري تحميل تفاصيل أمر الصيانة...
@@ -277,8 +287,8 @@ export function RepairDetailsModal({
       >
         <div
           style={{
-            backgroundColor: '#161B22',
-            border: '1px solid #262E3D',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-light)',
             borderRadius: 16,
             width: '100%',
             maxWidth: 840,
@@ -286,7 +296,7 @@ export function RepairDetailsModal({
             display: 'flex',
             flexDirection: 'column',
             boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-            color: '#F0F6FC',
+            color: 'var(--text-main)',
           }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -294,10 +304,12 @@ export function RepairDetailsModal({
           <div
             style={{
               padding: '16px 22px',
-              borderBottom: '1px solid #262E3D',
+              borderBottom: '1px solid var(--border-light)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -306,17 +318,17 @@ export function RepairDetailsModal({
                   width: 40,
                   height: 40,
                   borderRadius: 10,
-                  backgroundColor: 'rgba(255, 184, 0, 0.15)',
+                  backgroundColor: 'var(--color-primary-light)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Wrench size={22} color="#FFB800" />
+                <Wrench size={22} color="var(--color-primary)" />
               </div>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontWeight: 800, fontSize: 17, color: '#FFB800' }}>
+                  <span style={{ fontWeight: 800, fontSize: 17, color: 'var(--color-primary)' }}>
                     أمر صيانة: {order.repairCode}
                   </span>
                   <span
@@ -333,7 +345,7 @@ export function RepairDetailsModal({
                     {currentStatusConf.label}
                   </span>
                 </div>
-                <div style={{ fontSize: 12, color: '#94A3B8' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   {order.deviceBrand} {order.deviceModel} • {order.customerName} ({order.customerPhone})
                 </div>
               </div>
@@ -349,7 +361,7 @@ export function RepairDetailsModal({
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                   cursor: 'pointer',
                   padding: 6,
                 }}
@@ -364,13 +376,13 @@ export function RepairDetailsModal({
             {/* مسار مراحل الصيانة (Workflow Pipeline) */}
             <div
               style={{
-                backgroundColor: '#0B0E14',
-                border: '1px solid #262E3D',
+                backgroundColor: 'var(--bg-app)',
+                border: '1px solid var(--border-light)',
                 borderRadius: 12,
                 padding: '14px 18px',
               }}
             >
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#94A3B8', marginBottom: 10 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10 }}>
                 مراحل الصيانة: اضغط للترقية الفورية للحالة
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
@@ -388,9 +400,9 @@ export function RepairDetailsModal({
                         borderRadius: 8,
                         fontSize: 12,
                         fontWeight: isCurrent ? 800 : 600,
-                        backgroundColor: isCurrent ? conf.bg : '#161B22',
-                        border: `1px solid ${isCurrent ? conf.border : '#262E3D'}`,
-                        color: isCurrent ? conf.color : '#CBD5E1',
+                        backgroundColor: isCurrent ? conf.bg : 'var(--bg-surface)',
+                        border: `1px solid ${isCurrent ? conf.border : 'var(--border-light)'}`,
+                        color: isCurrent ? conf.color : 'var(--text-secondary)',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
@@ -411,7 +423,7 @@ export function RepairDetailsModal({
                     borderRadius: 8,
                     fontSize: 12,
                     fontWeight: order.status === 'cancelled' ? 800 : 500,
-                    backgroundColor: order.status === 'cancelled' ? 'rgba(239,68,68,0.15)' : '#161B22',
+                    backgroundColor: order.status === 'cancelled' ? 'rgba(239,68,68,0.15)' : 'var(--bg-surface)',
                     border: '1px solid #EF4444',
                     color: '#EF4444',
                     cursor: 'pointer',
@@ -423,44 +435,44 @@ export function RepairDetailsModal({
             </div>
 
             {/* بطاقات معلومات الجهاز والحسابات */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 16 }}>
+            <div className="resp-split-2" style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 16 }}>
               {/* بطاقة تفاصيل الجهاز */}
               <div
                 style={{
-                  backgroundColor: '#0B0E14',
-                  border: '1px solid #262E3D',
+                  backgroundColor: 'var(--bg-app)',
+                  border: '1px solid var(--border-light)',
                   borderRadius: 12,
                   padding: 16,
                 }}
               >
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFB800', marginBottom: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 12 }}>
                   مواصفات الجهاز وملاحظات العطل
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 12 }}>
+                <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 12 }}>
                   <div>
-                    <span style={{ color: '#94A3B8' }}>الماركة والموديل: </span>
+                    <span style={{ color: 'var(--text-muted)' }}>الماركة والموديل: </span>
                     <span style={{ fontWeight: 700 }}>{order.deviceBrand} {order.deviceModel}</span>
                   </div>
                   {order.deviceColor && (
                     <div>
-                      <span style={{ color: '#94A3B8' }}>اللون: </span>
+                      <span style={{ color: 'var(--text-muted)' }}>اللون: </span>
                       <span>{order.deviceColor}</span>
                     </div>
                   )}
                   {order.imeiSerial && (
                     <div style={{ gridColumn: 'span 2' }}>
-                      <span style={{ color: '#94A3B8' }}>السيريال / IMEI: </span>
+                      <span style={{ color: 'var(--text-muted)' }}>السيريال / IMEI: </span>
                       <span style={{ direction: 'ltr', display: 'inline-block', fontWeight: 600 }}>{order.imeiSerial}</span>
                     </div>
                   )}
                   {order.passcodePattern && (
                     <div>
-                      <span style={{ color: '#94A3B8' }}>رمز القفل: </span>
-                      <span style={{ fontWeight: 800, color: '#FFB800' }}>{order.passcodePattern}</span>
+                      <span style={{ color: 'var(--text-muted)' }}>رمز القفل: </span>
+                      <span style={{ fontWeight: 800, color: 'var(--color-primary)' }}>{order.passcodePattern}</span>
                     </div>
                   )}
                   <div>
-                    <span style={{ color: '#94A3B8' }}>تاريخ الاستلام: </span>
+                    <span style={{ color: 'var(--text-muted)' }}>تاريخ الاستلام: </span>
                     <span>{formatDateArabic(order.createdAt)}</span>
                   </div>
                 </div>
@@ -468,7 +480,7 @@ export function RepairDetailsModal({
                 <div
                   style={{
                     marginTop: 12,
-                    backgroundColor: '#161B22',
+                    backgroundColor: 'var(--bg-surface)',
                     padding: 10,
                     borderRadius: 8,
                     fontSize: 12,
@@ -479,7 +491,7 @@ export function RepairDetailsModal({
                 </div>
 
                 {order.deviceCondition && (
-                  <div style={{ marginTop: 8, fontSize: 11, color: '#94A3B8' }}>
+                  <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-muted)' }}>
                     <span style={{ fontWeight: 600 }}>حالة الجهاز: </span>
                     {order.deviceCondition}
                   </div>
@@ -489,8 +501,8 @@ export function RepairDetailsModal({
               {/* بطاقة الحساب المالي والمدفوعات */}
               <div
                 style={{
-                  backgroundColor: '#0B0E14',
-                  border: '1px solid #262E3D',
+                  backgroundColor: 'var(--bg-app)',
+                  border: '1px solid var(--border-light)',
                   borderRadius: 12,
                   padding: 16,
                   display: 'flex',
@@ -499,16 +511,16 @@ export function RepairDetailsModal({
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#FFB800', marginBottom: 12 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 12 }}>
                     الحساب المالي للصيانة
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: '#94A3B8' }}>قطع الغيار:</span>
+                      <span style={{ color: 'var(--text-muted)' }}>قطع الغيار:</span>
                       <span style={{ fontWeight: 700 }}>{formatMoney(order.partsCost)}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ color: '#94A3B8' }}>المصنعية (أجر اليد):</span>
+                      <span style={{ color: 'var(--text-muted)' }}>المصنعية (أجر اليد):</span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <input
                           type="number"
@@ -517,10 +529,10 @@ export function RepairDetailsModal({
                           style={{
                             width: 75,
                             padding: '3px 6px',
-                            backgroundColor: '#161B22',
-                            border: '1px solid #262E3D',
+                            backgroundColor: 'var(--bg-surface)',
+                            border: '1px solid var(--border-light)',
                             borderRadius: 6,
-                            color: '#F0F6FC',
+                            color: 'var(--text-main)',
                             fontSize: 12,
                             textAlign: 'center',
                           }}
@@ -540,11 +552,11 @@ export function RepairDetailsModal({
                       style={{
                         display: 'flex',
                         justifyContent: 'space-between',
-                        borderTop: '1px solid #262E3D',
+                        borderTop: '1px solid var(--border-light)',
                         paddingTop: 8,
                         fontWeight: 800,
                         fontSize: 15,
-                        color: '#FFB800',
+                        color: 'var(--color-primary)',
                       }}
                     >
                       <span>التكلفة الإجمالية:</span>
@@ -555,13 +567,13 @@ export function RepairDetailsModal({
                       <span style={{ fontWeight: 700 }}>{formatMoney(order.paidAmount)}</span>
                     </div>
                     {order.depositInvoiceNo && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#94A3B8', borderTop: '1px dashed #1C222D', paddingTop: 4 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)', borderTop: '1px dashed var(--bg-surface-soft)', paddingTop: 4 }}>
                         <span>فاتورة العربون:</span>
-                        <span style={{ fontWeight: 700, color: '#FFB800' }}>#{order.depositInvoiceNo}</span>
+                        <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>#{order.depositInvoiceNo}</span>
                       </div>
                     )}
                     {order.deliveryInvoiceNo && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#94A3B8' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-muted)' }}>
                         <span>فاتورة التسليم والمحاسبة:</span>
                         <span style={{ fontWeight: 700, color: '#34D399' }}>#{order.deliveryInvoiceNo}</span>
                       </div>
@@ -572,15 +584,15 @@ export function RepairDetailsModal({
                 <div
                   style={{
                     backgroundColor: 'rgba(255, 184, 0, 0.1)',
-                    border: '1px dashed #FFB800',
+                    border: '1px dashed var(--color-primary)',
                     borderRadius: 8,
                     padding: 10,
                     textAlign: 'center',
                     marginTop: 12,
                   }}
                 >
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>المبلغ المتبقي للتحصيل عند التسليم:</div>
-                  <div style={{ fontSize: 18, fontWeight: 900, color: order.remainingAmount > 0 ? '#FFB800' : '#34D399', marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>المبلغ المتبقي للتحصيل عند التسليم:</div>
+                  <div style={{ fontSize: 18, fontWeight: 900, color: order.remainingAmount > 0 ? 'var(--color-primary)' : '#34D399', marginTop: 2 }}>
                     {formatMoney(order.remainingAmount)}
                   </div>
                 </div>
@@ -610,14 +622,14 @@ export function RepairDetailsModal({
             {/* قسم قطع الغيار المستهلكة */}
             <div
               style={{
-                backgroundColor: '#0B0E14',
-                border: '1px solid #262E3D',
+                backgroundColor: 'var(--bg-app)',
+                border: '1px solid var(--border-light)',
                 borderRadius: 12,
                 padding: 16,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFB800', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Package size={16} />
                   <span>قطع الغيار المستهلكة من المخزون ({order.parts?.length || 0})</span>
                 </div>
@@ -633,14 +645,14 @@ export function RepairDetailsModal({
               {showAddPart && (
                 <div
                   style={{
-                    backgroundColor: '#161B22',
-                    border: '1px solid #FFB800',
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px solid var(--color-primary)',
                     borderRadius: 8,
                     padding: 14,
                     marginBottom: 14,
                   }}
                 >
-                  <div style={{ fontWeight: 700, fontSize: 12, color: '#FFB800', marginBottom: 8 }}>
+                  <div style={{ fontWeight: 700, fontSize: 12, color: 'var(--color-primary)', marginBottom: 8 }}>
                     بحث واختيار قطعة الغيار من المخزون:
                   </div>
                   <div style={{ position: 'relative' }}>
@@ -656,8 +668,8 @@ export function RepairDetailsModal({
                           top: '100%',
                           right: 0,
                           left: 0,
-                          backgroundColor: '#161B22',
-                          border: '1px solid #262E3D',
+                          backgroundColor: 'var(--bg-surface)',
+                          border: '1px solid var(--border-light)',
                           borderRadius: 8,
                           maxHeight: 180,
                           overflowY: 'auto',
@@ -672,7 +684,7 @@ export function RepairDetailsModal({
                             onClick={() => handleSelectProduct(p)}
                             style={{
                               padding: '8px 12px',
-                              borderBottom: '1px solid #262E3D',
+                              borderBottom: '1px solid var(--border-light)',
                               cursor: 'pointer',
                               display: 'flex',
                               justifyContent: 'space-between',
@@ -680,7 +692,7 @@ export function RepairDetailsModal({
                             }}
                           >
                             <span>{p.name_ar}</span>
-                            <span style={{ color: '#FFB800', fontWeight: 600 }}>
+                            <span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
                               {formatMoney(p.variants?.[0]?.retail_price || 0)}
                             </span>
                           </div>
@@ -696,7 +708,7 @@ export function RepairDetailsModal({
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 10, alignItems: 'flex-end' }}>
                         <div>
-                          <label style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginBottom: 4 }}>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
                             الكمية
                           </label>
                           <Input
@@ -708,7 +720,7 @@ export function RepairDetailsModal({
                           />
                         </div>
                         <div>
-                          <label style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginBottom: 4 }}>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
                             سعر البيع على العميل (ج.م)
                           </label>
                           <Input
@@ -736,13 +748,13 @@ export function RepairDetailsModal({
 
               {/* جدول قطع الغيار */}
               {!order.parts || order.parts.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '16px 0', color: '#94A3B8', fontSize: 12 }}>
+                <div style={{ textAlign: 'center', padding: '16px 0', color: 'var(--text-muted)', fontSize: 12 }}>
                   لم يتم استهلاك أي قطع غيار في هذا الجهاز حتى الآن.
                 </div>
               ) : (
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                   <thead>
-                    <tr style={{ borderBottom: '1px solid #262E3D', color: '#94A3B8', textAlign: 'right' }}>
+                    <tr style={{ borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)', textAlign: 'right' }}>
                       <th style={{ padding: '8px 10px' }}>اسم القطعة</th>
                       <th style={{ padding: '8px 10px' }}>الكمية</th>
                       <th style={{ padding: '8px 10px' }}>سعر الوحدة</th>
@@ -752,11 +764,11 @@ export function RepairDetailsModal({
                   </thead>
                   <tbody>
                     {order.parts.map((p) => (
-                      <tr key={p.id} style={{ borderBottom: '1px solid #1C222D' }}>
+                      <tr key={p.id} style={{ borderBottom: '1px solid var(--bg-surface-soft)' }}>
                         <td style={{ padding: '8px 10px', fontWeight: 600 }}>{p.itemName}</td>
                         <td style={{ padding: '8px 10px' }}>{p.qty}</td>
                         <td style={{ padding: '8px 10px' }}>{formatMoney(p.unitPrice)}</td>
-                        <td style={{ padding: '8px 10px', color: '#FFB800', fontWeight: 700 }}>
+                        <td style={{ padding: '8px 10px', color: 'var(--color-primary)', fontWeight: 700 }}>
                           {formatMoney(p.qty * p.unitPrice)}
                         </td>
                         <td style={{ padding: '8px 10px', textAlign: 'center' }}>
@@ -787,13 +799,13 @@ export function RepairDetailsModal({
             {order.logs && order.logs.length > 0 && (
               <div
                 style={{
-                  backgroundColor: '#0B0E14',
-                  border: '1px solid #262E3D',
+                  backgroundColor: 'var(--bg-app)',
+                  border: '1px solid var(--border-light)',
                   borderRadius: 12,
                   padding: 16,
                 }}
               >
-                <div style={{ fontSize: 13, fontWeight: 700, color: '#FFB800', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
                   <History size={15} />
                   <span>سجل تغييرات الحالة ومراحل الورشة</span>
                 </div>
@@ -807,17 +819,17 @@ export function RepairDetailsModal({
                         alignItems: 'center',
                         fontSize: 11,
                         padding: '6px 10px',
-                        backgroundColor: '#161B22',
+                        backgroundColor: 'var(--bg-surface)',
                         borderRadius: 6,
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontWeight: 700, color: '#FFB800' }}>
+                        <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
                           {STATUS_CONFIG[log.newStatus as RepairStatus]?.label || log.newStatus}
                         </span>
-                        {log.note && <span style={{ color: '#CBD5E1' }}>- {log.note}</span>}
+                        {log.note && <span style={{ color: 'var(--text-secondary)' }}>- {log.note}</span>}
                       </div>
-                      <div style={{ color: '#94A3B8' }}>
+                      <div style={{ color: 'var(--text-muted)' }}>
                         بواسطة {log.userName || 'النظام'} • {formatDateArabic(log.createdAt)} {formatTimeArabic(log.createdAt)}
                       </div>
                     </div>

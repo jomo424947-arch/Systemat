@@ -1,7 +1,8 @@
 /**
- * خدمة النسخ الاحتياطي السحابي المشفر (Cloud Backup Service)
+ * خدمة النسخ الاحتياطي السحابي المشفر لمنصة سيستمات (Systemat Cloud Backup Service)
  * تدير: أخذ لقطة ذرية بـ VACUUM INTO، ضغط Gzip، تشفير AES-256-GCM،
- * طلب الرابط الموقع، رفع الملف المشفر، وتطبيق سياسة الاحتفاظ بـ N نسخ.
+ * الرفع المباشر إلى حاوية systemat-backups المعزولة بـ RLS لكل متجر وتسجيلها في tenant_backups،
+ * وتطبيق سياسة الاحتفاظ بـ N نسخ.
  */
 
 import fs from 'fs';
@@ -9,7 +10,7 @@ import path from 'path';
 import os from 'os';
 import type Database from 'better-sqlite3';
 import { getDatabase } from '../db/connection';
-import { getSupabaseClient, getCloudConfig } from './supabase-client';
+import { ensureCloudSession, getCloudConfig } from './supabase-client';
 import { cloudLicenseService } from './license.service';
 import { encryptBackupBuffer } from './cloud-crypto';
 import { cloudRetryQueueService } from './retry-queue.service';
@@ -38,7 +39,6 @@ export class CloudBackupService {
 
   constructor(db?: Database.Database) {
     this.db = db;
-    // ربط منفذ إعادة المحاولة بطابور المهام
     cloudRetryQueueService.setBackupExecutor(async () => {
       const res = await this.performBackup(false);
       return res.success;
@@ -49,9 +49,19 @@ export class CloudBackupService {
     return this.db ?? getDatabase();
   }
 
-  /**
-   * جلب إصدار التطبيق الحالي
-   */
+  private getTenantId(): string | null {
+    try {
+      const db = this.getDb();
+      const syncRow = db
+        .prepare("SELECT value FROM sync_state WHERE key = 'tenant_id'")
+        .get() as { value: string } | undefined;
+      if (syncRow?.value && syncRow.value.trim()) return syncRow.value.trim();
+    } catch {
+      // جدول sync_state قد لا يكون مهيأً بعد
+    }
+    return cloudLicenseService.getLicenseId();
+  }
+
   private getAppVersion(): string {
     try {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -62,12 +72,9 @@ export class CloudBackupService {
     } catch {
       // بيئة الاختبار
     }
-    return '2.0.0';
+    return '3.0.0';
   }
 
-  /**
-   * قراءة إعداد الاحتفاظ بعدد النسخ (الافتراضي: 7)
-   */
   getRetentionCount(): number {
     try {
       const db = this.getDb();
@@ -81,9 +88,6 @@ export class CloudBackupService {
     }
   }
 
-  /**
-   * فحص هل النسخ السحابي التلقائي مفعل
-   */
   isAutoBackupEnabled(): boolean {
     try {
       const db = this.getDb();
@@ -96,9 +100,6 @@ export class CloudBackupService {
     }
   }
 
-  /**
-   * ضبط تفعيل أو إيقاف النسخ السحابي التلقائي
-   */
   setAutoBackup(enabled: boolean, intervalHours: number = 24): void {
     const db = this.getDb();
     const val = enabled ? '1' : '0';
@@ -115,9 +116,6 @@ export class CloudBackupService {
     this.setupAutoBackupScheduler();
   }
 
-  /**
-   * إعداد وتشغيل جدول النسخ السحابي التلقائي الدوري
-   */
   setupAutoBackupScheduler(): void {
     if (this.autoBackupTimer) {
       clearInterval(this.autoBackupTimer);
@@ -148,18 +146,17 @@ export class CloudBackupService {
     }, intervalMs);
   }
 
-  /**
-   * أخذ لقطة ذرية آمنة لقاعدة البيانات بواسطة VACUUM INTO
-   */
   private takeSafeDatabaseSnapshot(): Buffer {
     const db = this.getDb();
     const tempDir = os.tmpdir();
-    const tempSnapshotPath = path.join(tempDir, `mobix_cloud_snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.db`);
+    const tempSnapshotPath = path.join(
+      tempDir,
+      `systemat_cloud_snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.db`
+    );
 
     try {
       db.exec(`VACUUM INTO '${tempSnapshotPath.replace(/'/g, "''")}'`);
-      const buffer = fs.readFileSync(tempSnapshotPath);
-      return buffer;
+      return fs.readFileSync(tempSnapshotPath);
     } finally {
       if (fs.existsSync(tempSnapshotPath)) {
         try {
@@ -171,112 +168,108 @@ export class CloudBackupService {
     }
   }
 
-  /**
-   * تنفيذ النسخ الاحتياطي السحابي الكامل
-   */
   async performBackup(enqueueOnFailure: boolean = true): Promise<CloudBackupResult> {
     const config = getCloudConfig();
     if (!config.isConfigured) {
       return { success: false, error: 'الخدمات السحابية غير مهيأة (.env غير مضبوط)' };
     }
 
-    const licenseStatus = await cloudLicenseService.verifyLicenseOnline();
-    if (!licenseStatus.isValid || !licenseStatus.licenseId) {
+    const tenantId = this.getTenantId();
+    const machineId = cloudLicenseService.getMachineId();
+    if (!tenantId) {
       return {
         success: false,
-        error: licenseStatus.message || 'الترخيص غير صالح أو غير مفعّل',
+        error: 'يرجى تسجيل حساب المتجر السحابي أولاً لتفعيل النسخ الاحتياطي المشفر',
       };
     }
 
-    if (!licenseStatus.hasCloudBackupFeature) {
-      return {
-        success: false,
-        error: 'ميزة النسخ الاحتياطي السحابي غير مشمولة في باقة ترخيصك الحالية',
-      };
-    }
-
-    const client = getSupabaseClient();
-    if (!client) {
+    const sessionInfo = await ensureCloudSession(this.getDb());
+    const client = sessionInfo.client;
+    if (!client || !sessionInfo.authenticated) {
       if (enqueueOnFailure) {
         cloudRetryQueueService.enqueue('backup');
-        return { success: false, enqueued: true, error: 'تعذر الاتصال بـ Supabase، تم حفظ العملية لإعادة المحاولة' };
+        return { success: false, enqueued: true, error: 'تعذر التحقق من الجلسة السحابية، تم حفظ العملية لإعادة المحاولة' };
       }
-      return { success: false, error: 'تعذر تهيئة اتصال Supabase' };
+      return { success: false, error: 'يرجى تسجيل الدخول لحساب المتجر السحابي أولاً لرفع النسخة الاحتياطية' };
     }
 
-    const machineId = licenseStatus.machineId;
-    const licenseId = licenseStatus.licenseId;
-
     try {
-      // 1. أخذ لقطة ذرية من قاعدة البيانات الحالية
       const dbBuffer = this.takeSafeDatabaseSnapshot();
-
-      // 2. ضغط وتشفير الملف بـ AES-256-GCM
-      const encryptedBuffer = encryptBackupBuffer(dbBuffer, licenseId, machineId);
+      const encryptedBuffer = encryptBackupBuffer(dbBuffer, tenantId, machineId, { portable: true });
 
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const fileName = `mobix_backup_${timestamp}.db.gz.enc`;
+      const fileName = `systemat_backup_${timestamp}.db.gz.enc`;
+      const storagePath = `${tenantId}/${fileName}`;
       const retentionCount = this.getRetentionCount();
       const appVersion = this.getAppVersion();
 
-      // 3. طلب الرابط الموقّع من دالة create-backup-upload-url
-      const { data: uploadInfo, error: funcError } = await client.functions.invoke('create-backup-upload-url', {
-        body: {
-          license_id: licenseId,
+      // الرفع المباشر إلى حاوية systemat-backups المحمية بـ RLS للمتجر الموثق
+      const { error: storageErr } = await client.storage
+        .from('systemat-backups')
+        .upload(storagePath, encryptedBuffer, {
+          contentType: 'application/octet-stream',
+          upsert: true,
+        });
+
+      if (storageErr) {
+        throw new Error(storageErr.message || 'فشل رفع النسخة المشفرة إلى حاوية التخزين');
+      }
+
+      const { data: insertedRow, error: insertErr } = await client
+        .from('tenant_backups')
+        .insert({
+          tenant_id: tenantId,
           machine_id: machineId,
-          file_name: fileName,
           size_bytes: encryptedBuffer.length,
+          storage_path: storagePath,
           app_version: appVersion,
-          retention_count: retentionCount,
-        },
-      });
+        })
+        .select('*')
+        .single();
 
-      if (funcError || !uploadInfo || !uploadInfo.signed_url) {
-        const errorMsg = uploadInfo?.message || funcError?.message || 'فشل الحصول على رابط الرفع الموقّع';
-        if (enqueueOnFailure) {
-          cloudRetryQueueService.enqueue('backup');
-          return { success: false, enqueued: true, error: errorMsg };
-        }
-        return { success: false, error: errorMsg };
+      if (insertErr) {
+        throw new Error(insertErr.message || 'فشل توثيق سجل النسخة الاحتياطية');
       }
 
-      // 4. رفع الملف المشفر إلى Supabase Storage عبر الرابط الموقّع (Signed URL)
-      const uploadRes = await fetch(uploadInfo.signed_url, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-        },
-        body: new Uint8Array(encryptedBuffer),
-      });
-
-      if (!uploadRes.ok) {
-        const statusText = uploadRes.statusText || `${uploadRes.status}`;
-        const errorMsg = `فشل رفع الملف المشفر إلى التخزين السحابي (${statusText})`;
-        if (enqueueOnFailure) {
-          cloudRetryQueueService.enqueue('backup');
-          return { success: false, enqueued: true, error: errorMsg };
-        }
-        return { success: false, error: errorMsg };
-      }
-
-      // 5. تسجيل وقت النسخ الناجح في الإعدادات المحلية
-      const nowIso = new Date().toISOString();
-      const db = this.getDb();
+      // تطبيق سياسة الاحتفاظ بأحدث N نسخ وحذف الأقدم تلقائياً
       try {
-        db.prepare(`
-          INSERT INTO settings (key, value, updated_at) VALUES ('last_cloud_backup', ?, datetime('now'))
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        `).run(nowIso);
+        const { data: allRows } = await client
+          .from('tenant_backups')
+          .select('id, storage_path')
+          .eq('tenant_id', tenantId)
+          .order('created_at', { ascending: false });
+
+        if (Array.isArray(allRows) && allRows.length > retentionCount) {
+          const stale = allRows.slice(retentionCount);
+          const stalePaths = stale.map((r) => r.storage_path).filter(Boolean);
+          const staleIds = stale.map((r) => r.id);
+          if (stalePaths.length > 0) {
+            await client.storage.from('systemat-backups').remove(stalePaths);
+          }
+          if (staleIds.length > 0) {
+            await client.from('tenant_backups').delete().in('id', staleIds);
+          }
+        }
+      } catch {
+        // عدم تعطيل النجاح بسبب تنظيف النسخ القديمة
+      }
+
+      const nowIso = new Date().toISOString();
+      try {
+        this.getDb()
+          .prepare(`
+            INSERT INTO settings (key, value, updated_at) VALUES ('last_cloud_backup', ?, datetime('now'))
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+          `)
+          .run(nowIso);
       } catch {
         // تجاهل
       }
 
-      console.log(`[CloudBackup] تم رفع النسخة الاحتياطية بنجاح (${encryptedBuffer.length} بايت)`);
-
       return {
         success: true,
-        backupId: uploadInfo.backup_id,
-        createdAt: uploadInfo.created_at || nowIso,
+        backupId: insertedRow?.id,
+        createdAt: insertedRow?.created_at || nowIso,
         sizeBytes: encryptedBuffer.length,
       };
     } catch (err: any) {
@@ -293,48 +286,44 @@ export class CloudBackupService {
     }
   }
 
-  /**
-   * جلب قائمة النسخ السحابية التابعة لهذا الترخيص حصراً
-   */
   async listCloudBackups(): Promise<{ success: boolean; backups?: CloudBackupItem[]; error?: string }> {
     const config = getCloudConfig();
     if (!config.isConfigured) {
       return { success: false, error: 'الخدمات السحابية غير مهيأة (.env غير مضبوط)' };
     }
 
-    const licenseStatus = cloudLicenseService.getLocalLicenseStatus();
-    if (!licenseStatus.licenseId) {
-      return { success: false, error: 'لا يوجد ترخيص مسجل لعرض نسخه' };
+    const tenantId = this.getTenantId();
+    if (!tenantId) {
+      return { success: false, error: 'لا يوجد متجر سحابي مسجل لعرض نسخه' };
     }
 
-    const client = getSupabaseClient();
-    if (!client) {
-      return { success: false, error: 'تعذر الاتصال بـ Supabase (أوفلاين)' };
+    const sessionInfo = await ensureCloudSession(this.getDb());
+    const client = sessionInfo.client;
+    if (!client || !sessionInfo.authenticated) {
+      return { success: false, error: 'يرجى تسجيل الدخول لحساب المتجر السحابي أولاً لعرض النسخ الاحتياطية' };
     }
 
     try {
-      const { data, error } = await client.functions.invoke('list-backups', {
-        body: {
-          license_id: licenseStatus.licenseId,
-          machine_id: licenseStatus.machineId,
-        },
-      });
+      const { data, error } = await client
+        .from('tenant_backups')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('created_at', { ascending: false });
 
-      if (error || !data) {
-        return {
-          success: false,
-          error: data?.message || error?.message || 'فشل جلب قائمة النسخ السحابية',
-        };
+      if (error) {
+        return { success: false, error: error.message || 'فشل جلب قائمة النسخ السحابية' };
       }
 
-      if (data.error) {
-        return { success: false, error: data.message || data.error };
-      }
+      const backups: CloudBackupItem[] = (data || []).map((row: any) => ({
+        id: row.id,
+        license_id: row.tenant_id,
+        created_at: row.created_at,
+        size_bytes: Number(row.size_bytes || 0),
+        storage_path: row.storage_path,
+        app_version: row.app_version,
+      }));
 
-      return {
-        success: true,
-        backups: data.backups || [],
-      };
+      return { success: true, backups };
     } catch (err: any) {
       return { success: false, error: `تعذر الاتصال بالخادم: ${err.message}` };
     }

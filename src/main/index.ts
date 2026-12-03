@@ -10,7 +10,7 @@
  * - تهيئة الخدمات السحابية الاختيارية (Supabase License & Cloud Backup)
  */
 
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { registerAllIpcHandlers } from './ipc';
@@ -18,8 +18,10 @@ import { initializeDatabase, closeDatabase } from './db';
 import { backupService } from './services/backup.service';
 import { autoLockService } from './services/autolock.service';
 import { initializeCloudFeatures } from './cloud';
+import { syncEngineService } from './sync';
 
 let mainWindow: BrowserWindow | null = null;
+let unsubscribeSyncStatus: (() => void) | null = null;
 
 function getAppIconPath(): string {
   const candidates = [
@@ -45,9 +47,9 @@ function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
-    minWidth: 1024,
-    minHeight: 700,
-    title: 'موبيكس | Mobix — شريكك الذكي لإدارة محلات الموبايلات',
+    minWidth: 360,
+    minHeight: 560,
+    title: 'سيستمات | Systemat — منصة إدارة الأنشطة التجارية الموحدة',
     icon: getAppIconPath(),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -60,6 +62,14 @@ function createWindow(): void {
 
   // التسجيل والتهيئة لمعالجات IPC
   registerAllIpcHandlers();
+
+  // بث تحديثات حالة المزامنة السحابية للواجهة
+  if (unsubscribeSyncStatus) unsubscribeSyncStatus();
+  unsubscribeSyncStatus = syncEngineService.onStatusChange((status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('sync:status-changed', status);
+    }
+  });
 
   // تفعيل خدمة القفل التلقائي للنافذة
   autoLockService.initialize(mainWindow);
@@ -79,7 +89,7 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   // ضبط معرف التطبيق في شريط مهام ويندوز لعرض الأيقونة والشعار الصحيح
   if (process.platform === 'win32') {
-    app.setAppUserModelId('com.mobix.pos');
+    app.setAppUserModelId('com.systemat.pos');
   }
 
   // فتح قاعدة البيانات وتطبيق أي ترحيلات جديدة
@@ -88,7 +98,12 @@ app.whenReady().then(async () => {
     // فحص سلامة قاعدة البيانات الأسبوعي الخفيف في الخلفية
     backupService.weeklyIntegrityCheck();
   } catch (err) {
-    console.error('خطأ في تهيئة قاعدة البيانات:', err);
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('خطأ حرج في تهيئة قاعدة البيانات:', err);
+    dialog.showErrorBox(
+      'خطأ في تهيئة قاعدة البيانات — سيستمات',
+      `تعذر فتح أو ترقية قاعدة البيانات المحلية.\n\nالتفاصيل: ${msg}\n\nيرجى التأكد من عدم تشغيل نسخة أخرى من البرنامج أو استعادة آخر نسخة احتياطية.`
+    );
   }
 
   // تهيئة الخدمات السحابية الاختيارية (الترخيص والنسخ الاحتياطي)
@@ -107,10 +122,17 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', async () => {
   try {
+    syncEngineService.stopBackgroundWorker();
+    if (syncEngineService.getTenantId()) {
+      await Promise.race([
+        syncEngineService.pushPendingChanges(),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
+    }
     // إجراء نسخ احتياطي تلقائي قبل الإغلاق التام
     await backupService.runAutoBackup();
   } catch (err) {
-    console.error('خطأ أثناء النسخ الاحتياطي عند الإغلاق:', err);
+    console.error('خطأ أثناء المزامنة أو النسخ الاحتياطي عند الإغلاق:', err);
   } finally {
     closeDatabase();
     if (process.platform !== 'darwin') {

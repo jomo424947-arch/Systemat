@@ -62,8 +62,8 @@ export class SerialsService {
       SELECT 
         s.*,
         p.name_ar AS product_name,
-        pv.variant_name,
-        pv.barcode
+        pv.name AS variant_name,
+        (SELECT pb.barcode FROM product_barcodes pb WHERE pb.variant_id = pv.id ORDER BY pb.id ASC LIMIT 1) AS barcode
       FROM device_serials s
       JOIN product_variants pv ON pv.id = s.variant_id
       JOIN products p ON p.id = pv.product_id
@@ -95,8 +95,8 @@ export class SerialsService {
       SELECT 
         s.*,
         p.name_ar AS product_name,
-        pv.variant_name,
-        pv.barcode
+        pv.name AS variant_name,
+        (SELECT pb.barcode FROM product_barcodes pb WHERE pb.variant_id = pv.id ORDER BY pb.id ASC LIMIT 1) AS barcode
       FROM device_serials s
       JOIN product_variants pv ON pv.id = s.variant_id
       JOIN products p ON p.id = pv.product_id

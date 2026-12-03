@@ -77,11 +77,12 @@ describe('فحص تكامل الحسابات الإدارية المعتمدة �
     expect(ownerPinLogin.success).toBe(true);
     expect(ownerPinLogin.user?.username).toBe('mobix_admin');
 
-    const testAdminLogin = await authService.loginWithPasswordDetailed('test_admin', 'Test@Dev2026');
+    const testAdminConfig = ALLOWED_ADMIN_ACCOUNTS.find(a => a.username === 'test_admin');
+    const testAdminLogin = await authService.loginWithPasswordDetailed('test_admin', testAdminConfig?.password || '');
     expect(testAdminLogin.success).toBe(true);
     expect(testAdminLogin.user?.display_name).toBe('مسؤول الاختبار');
 
-    const testAdminPinLogin = await authService.loginWithPinDetailed('9999');
+    const testAdminPinLogin = await authService.loginWithPinDetailed(testAdminConfig?.pin || '9999');
     expect(testAdminPinLogin.success).toBe(true);
     expect(testAdminPinLogin.user?.username).toBe('test_admin');
   });

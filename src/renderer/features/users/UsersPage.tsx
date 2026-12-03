@@ -150,7 +150,7 @@ export function UsersPage(): React.ReactElement {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <GlassIcon icon={Users} size="sm" variant="primary" />
           <h3 style={{ fontSize: 17, fontWeight: 700, color: 'var(--color-brand-deep)', margin: 0 }}>
@@ -174,110 +174,129 @@ export function UsersPage(): React.ReactElement {
 
       {/* جدول المستخدمين */}
       <div
-        className="glass-card"
+        className="glass-card resp-table-scroll"
         style={{
           padding: 0,
-          overflow: 'hidden',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          overflowX: 'auto',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           borderRadius: 14,
         }}
       >
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
           <thead>
-            <tr style={{ background: '#1C222D', borderBottom: '1px solid #262E3D' }}>
-              <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>#</th>
-              <th style={{ width: '28%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الاسم الظاهر والبيانات</th>
-              <th style={{ width: '20%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>اسم المستخدم (Login)</th>
-              <th style={{ width: '18%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الدور والصلاحيات</th>
-              <th style={{ width: '12%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الحالة</th>
-              <th style={{ width: '16%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الإجراءات</th>
+            <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)' }}>
+              <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>#</th>
+              <th style={{ width: '28%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الاسم الظاهر والبيانات</th>
+              <th style={{ width: '20%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>اسم المستخدم (Login)</th>
+              <th style={{ width: '18%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الدور والصلاحيات</th>
+              <th style={{ width: '12%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الحالة</th>
+              <th style={{ width: '16%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الإجراءات</th>
             </tr>
           </thead>
           <tbody>
-            {users.map((u, idx) => (
-              <tr key={u.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                <td style={{ padding: '12px 16px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
-                  {idx + 1}
-                </td>
+            {users.map((u, idx) => {
+              const isLockedOut = Boolean(
+                (u as any).locked_until && new Date((u as any).locked_until).getTime() > Date.now()
+              );
+              return (
+                <tr key={u.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                  <td style={{ padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                    {idx + 1}
+                  </td>
 
-                <td style={{ padding: '12px 16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {getRoleIcon(u.role)}
-                    <div>
-                      <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: 14 }}>
-                        {u.display_name}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: '#64748B' }}>
-                        تاريخ الإنشاء: {u.created_at?.split('T')[0] || '2026-01-01'}
+                  <td style={{ padding: '12px 16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {getRoleIcon(u.role)}
+                      <div>
+                        <div style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: 14 }}>
+                          {u.display_name}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          تاريخ الإنشاء: {u.created_at?.split('T')[0] || '2026-01-01'}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </td>
+                  </td>
 
-                <td style={{ padding: '12px 16px', fontFamily: 'monospace', fontWeight: 600, color: '#FFB800' }}>
-                  {u.username}
-                </td>
+                  <td style={{ padding: '12px 16px', fontFamily: 'monospace', fontWeight: 600, color: 'var(--color-primary)' }}>
+                    {u.username}
+                  </td>
 
-                <td style={{ padding: '12px 16px' }}>
-                  <span className="badge badge-primary">
-                    {ROLE_LABELS[u.role] || u.role}
-                  </span>
-                </td>
+                  <td style={{ padding: '12px 16px' }}>
+                    <span className="badge badge-primary">
+                      {ROLE_LABELS[u.role] || u.role}
+                    </span>
+                  </td>
 
-                <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                  {u.is_active === 1 ? (
-                    <span className="badge badge-success">نشط ومفعل</span>
-                  ) : (
-                    <span className="badge badge-danger">معطل</span>
-                  )}
-                </td>
+                  <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+                    {isLockedOut ? (
+                      <span className="badge badge-warn">مجمّد مؤقتاً</span>
+                    ) : u.is_active === 1 ? (
+                      <span className="badge badge-success">نشط ومفعل</span>
+                    ) : (
+                      <span className="badge badge-danger">معطل</span>
+                    )}
+                  </td>
 
-                <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                  <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sounds.playClick();
-                        setEditingUser(u);
-                        setIsModalOpen(true);
-                      }}
-                      className="btn btn-secondary"
-                      style={{ height: 32, padding: '0 10px', fontSize: 12 }}
-                    >
-                      تعديل
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sounds.playClick();
-                        setResetPasswordUser(u);
-                      }}
-                      className="btn btn-secondary"
-                      style={{ height: 32, padding: '0 10px', fontSize: 12 }}
-                      title="إعادة تعيين كلمة المرور"
-                    >
-                      كلمة المرور
-                    </button>
-
-                    {u.role !== USER_ROLES.OWNER && (
+                  <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+                    <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
+                      {isLockedOut && (
+                        <button
+                          type="button"
+                          onClick={() => handleUnlock(u.id)}
+                          className="btn btn-primary"
+                          style={{ height: 32, padding: '0 10px', fontSize: 12 }}
+                          title="فك تجميد الحساب"
+                        >
+                          <Unlock size={13} />
+                          <span>فك التجميد</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
-                          sounds.playWarning();
-                          setToggleUserTarget(u);
+                          sounds.playClick();
+                          setEditingUser(u);
+                          setIsModalOpen(true);
                         }}
-                        className={`btn ${u.is_active === 1 ? 'btn-danger-outline' : 'btn-secondary'}`}
+                        className="btn btn-secondary"
                         style={{ height: 32, padding: '0 10px', fontSize: 12 }}
                       >
-                        {u.is_active === 1 ? 'تعطيل' : 'تفعيل'}
+                        تعديل
                       </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sounds.playClick();
+                          setResetPasswordUser(u);
+                        }}
+                        className="btn btn-secondary"
+                        style={{ height: 32, padding: '0 10px', fontSize: 12 }}
+                        title="إعادة تعيين كلمة المرور"
+                      >
+                        كلمة المرور
+                      </button>
+
+                      {u.role !== USER_ROLES.OWNER && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sounds.playWarning();
+                            setToggleUserTarget(u);
+                          }}
+                          className={`btn ${u.is_active === 1 ? 'btn-danger-outline' : 'btn-secondary'}`}
+                          style={{ height: 32, padding: '0 10px', fontSize: 12 }}
+                        >
+                          {u.is_active === 1 ? 'تعطيل' : 'تفعيل'}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

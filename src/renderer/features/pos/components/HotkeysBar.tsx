@@ -24,14 +24,14 @@ export function HotkeysBar(): React.ReactElement {
         alignItems: 'center',
         gap: 12,
         padding: '7px 14px',
-        backgroundColor: '#161B22',
+        backgroundColor: 'var(--bg-surface)',
         borderRadius: 12,
-        border: '1px solid #262E3D',
+        border: '1px solid var(--border-light)',
         boxShadow: 'none',
         overflowX: 'auto',
       }}
     >
-      <span style={{ fontSize: 12, fontWeight: 700, color: '#FFB800' }}>
+      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-primary)' }}>
         اختصارات سريعة:
       </span>
 
@@ -41,9 +41,9 @@ export function HotkeysBar(): React.ReactElement {
             <span
               className="kbd-badge"
               style={{
-                backgroundColor: '#0B0E14',
-                color: h.color || '#FFB800',
-                borderColor: '#262E3D',
+                backgroundColor: 'var(--bg-app)',
+                color: h.color || 'var(--color-primary)',
+                borderColor: 'var(--border-light)',
                 padding: '2px 8px',
                 fontWeight: 700,
                 fontFamily: 'Space Grotesk, monospace',
@@ -52,8 +52,8 @@ export function HotkeysBar(): React.ReactElement {
             >
               {h.key}
             </span>
-            <AppIcon name={h.iconName} size={14} color={h.color || '#94A3B8'} />
-            <span style={{ color: '#CBD5E1', fontWeight: 600, fontSize: 12 }}>{h.label}</span>
+            <AppIcon name={h.iconName} size={14} color={h.color || 'var(--text-muted)'} />
+            <span style={{ color: 'var(--text-secondary)', fontWeight: 600, fontSize: 12 }}>{h.label}</span>
           </div>
         ))}
       </div>

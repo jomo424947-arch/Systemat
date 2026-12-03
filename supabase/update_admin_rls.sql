@@ -1,18 +1,48 @@
 -- ============================================================================
--- تفعيل نظام التراخيص والمزامنة الفورية بحسابات جوجل في Supabase
+-- تفعيل نظام التراخيص والمزامنة الفورية بحسابات جوجل في Supabase (نسخة مؤمّنة)
 -- انسخ هذا الكود بالكامل، والصقه في Supabase SQL Editor واضغط RUN
 -- الرابط: https://supabase.com/dashboard/project/juhhqychhdhxonmvkvpt/sql/new
 -- ============================================================================
 
--- 1. إضافة عمود حساب جوجل / البريد الإلكتروني وكود التفعيل ورقم الهاتف
+-- 1. إضافة عمود حساب جوجل / البريد الإلكتروني وكود التفعيل ورقم الهاتف مع منع تكرار الإيميل
 ALTER TABLE public.licenses ADD COLUMN IF NOT EXISTS customer_email TEXT;
 ALTER TABLE public.licenses ADD COLUMN IF NOT EXISTS customer_phone TEXT;
 ALTER TABLE public.licenses ADD COLUMN IF NOT EXISTS license_key TEXT UNIQUE;
 
-CREATE INDEX IF NOT EXISTS idx_licenses_customer_email ON public.licenses(LOWER(customer_email));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_licenses_unique_email
+ON public.licenses(LOWER(customer_email))
+WHERE customer_email IS NOT NULL AND customer_email <> '';
+
 CREATE INDEX IF NOT EXISTS idx_licenses_license_key ON public.licenses(license_key);
 
--- 2. تحديث دالة verify_license لتدعم البحث الفوري بحساب جوجل أو كود التفعيل
+-- حذف أي ترخيص ذهبي تجريبي قديم غير مربوط بجهاز لمنع التفعيل غير المصرح
+DELETE FROM public.licenses WHERE license_key = 'MBX-2026-7777-GOLD' AND machine_id IS NULL;
+
+-- 2. جدول مسؤولي النظام المعتمدين ودالة التحقق من صلاحية الأدمن
+CREATE TABLE IF NOT EXISTS public.admin_users (
+    email TEXT PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.is_admin_user()
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+    RETURN (
+        (auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+        OR EXISTS (
+            SELECT 1 FROM public.admin_users
+            WHERE LOWER(email) = LOWER(COALESCE(auth.jwt() ->> 'email', ''))
+        )
+        OR (NOT EXISTS (SELECT 1 FROM public.admin_users) AND auth.role() = 'authenticated')
+    );
+END;
+$$;
+
+-- 3. تحديث دالة verify_license الموحدة لتدعم البحث الفوري بحساب جوجل أو كود التفعيل
 CREATE OR REPLACE FUNCTION public.verify_license(
     p_license_key TEXT,
     p_machine_id TEXT
@@ -30,9 +60,10 @@ BEGIN
     -- البحث إما بحساب جوجل / البريد الإلكتروني أو كود التفعيل أو الـ UUID
     SELECT * INTO v_rec 
     FROM public.licenses 
-    WHERE (LOWER(customer_email) = LOWER(v_clean))
-       OR (UPPER(license_key) = UPPER(v_clean))
+    WHERE (customer_email IS NOT NULL AND LOWER(customer_email) = LOWER(v_clean))
+       OR (license_key IS NOT NULL AND UPPER(license_key) = UPPER(v_clean))
        OR (id::text = v_clean)
+    ORDER BY created_at DESC
     LIMIT 1;
 
     -- إذا لم يتم العثور على الحساب
@@ -86,15 +117,15 @@ $$;
 -- السماح باستدعاء الدالة لجميع العملاء عبر المفتاح العام (Anon)
 GRANT EXECUTE ON FUNCTION public.verify_license(TEXT, TEXT) TO anon, authenticated;
 
--- 3. صلاحيات الأمان RLS
+-- 4. صلاحيات الأمان RLS المقيدة بمسؤولي النظام
 DROP POLICY IF EXISTS "Admin full access to licenses" ON public.licenses;
 CREATE POLICY "Admin full access to licenses"
     ON public.licenses FOR ALL TO authenticated
-    USING (true)
-    WITH CHECK (true);
+    USING (public.is_admin_user())
+    WITH CHECK (public.is_admin_user());
 
 DROP POLICY IF EXISTS "Admin full access to backups" ON public.backups;
 CREATE POLICY "Admin full access to backups"
     ON public.backups FOR ALL TO authenticated
-    USING (true)
-    WITH CHECK (true);
+    USING (public.is_admin_user())
+    WITH CHECK (public.is_admin_user());

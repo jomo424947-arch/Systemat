@@ -11,17 +11,24 @@ import { PaymentModal } from './components/PaymentModal';
 import { CustomerSelectModal } from './components/CustomerSelectModal';
 import { HeldSalesModal } from './components/HeldSalesModal';
 import { InvoiceReceiptModal } from './components/InvoiceReceiptModal';
+import { ManagerOverrideModal } from '../auth/ManagerOverrideModal';
 import { usePos } from './hooks/usePos';
+import { useUser } from '../../lib/UserContext';
+import { PERMISSIONS } from '../../../shared/constants/permissions';
 import { formatMoney } from '../../../shared/utils/money';
 import { Sale } from '../../../shared/types/sales.types';
 import { sounds } from '../../lib/sounds';
 import { MESSAGES } from '../../lib/messages';
 
 export function PosScreen(): React.ReactElement {
+  const { currentUser } = useUser();
   const {
     cart,
     subtotal,
     discountAmount,
+    taxRate,
+    taxAmount,
+    maxCashierDiscountPercent,
     total,
     totalItemCount,
     customerId,
@@ -49,6 +56,9 @@ export function PosScreen(): React.ReactElement {
   const [showDiscountInput, setShowDiscountInput] = useState(false);
   const [customDiscountStr, setCustomDiscountStr] = useState('0');
   const [catalogRefreshTrigger, setCatalogRefreshTrigger] = useState(0);
+  const [pendingHighDiscount, setPendingHighDiscount] = useState<number | null>(null);
+  const [discountOverrideToken, setDiscountOverrideToken] = useState<string | undefined>(undefined);
+  const [mobilePane, setMobilePane] = useState<'catalog' | 'cart'>('catalog');
 
   // مرجع ثابت للسلة لمنع إعادة تسجيل مستمع لوحة المفاتيح
   const cartRef = useRef(cart);
@@ -138,24 +148,55 @@ export function PosScreen(): React.ReactElement {
       toastError(MESSAGES.DISCOUNT_EXCEEDED);
       return;
     }
+
+    // فحص سقف خصم الكاشير وطلب موافقة المدير (Manager Override PIN) عند تجاوزه
+    if (currentUser?.role === 'cashier' && subtotal > 0 && piasters > 0) {
+      const pct = (piasters / subtotal) * 100;
+      if (pct > maxCashierDiscountPercent + 0.01) {
+        setPendingHighDiscount(piasters);
+        return;
+      }
+    }
+
     sounds.playClick();
     setDiscountAmount(piasters);
+    setDiscountOverrideToken(undefined);
     setShowDiscountInput(false);
     toastSuccess('تم تطبيق الخصم على الفاتورة');
   };
 
   return (
-    <div
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1fr) 420px',
-        gap: 16,
-        height: '100%',
-        boxSizing: 'border-box',
-      }}
-    >
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }} className="resp-screen-root">
+      {/* شريط التبديل السريع للموبايل بين المنتجات وسلة البيع */}
+      <div className="pos-mobile-switcher">
+        <button
+          type="button"
+          className={`btn ${mobilePane === 'catalog' ? 'btn-primary' : 'btn-secondary'}`}
+          style={{ height: 38, minHeight: 38, fontSize: 13, borderRadius: 9 }}
+          onClick={() => {
+            sounds.playClick();
+            setMobilePane('catalog');
+          }}
+        >
+          المنتجات والباركود
+        </button>
+        <button
+          type="button"
+          className={`btn ${mobilePane === 'cart' ? 'btn-primary' : 'btn-secondary'}`}
+          style={{ height: 38, minHeight: 38, fontSize: 13, borderRadius: 9 }}
+          onClick={() => {
+            sounds.playClick();
+            setMobilePane('cart');
+          }}
+        >
+          السلة ({totalItemCount}) • {formatMoney(total)}
+        </button>
+      </div>
+
+      <div className="pos-desktop-grid">
       {/* القسم الرئيسي الأيمن: الباركود وشريط الاختصارات وكتالوج المنتجات المتسع بالكامل */}
       <div
+        className={mobilePane === 'cart' ? 'pos-pane-hidden-mobile' : 'pos-pane-mobile-full'}
         style={{
           display: 'flex',
           flexDirection: 'column',
@@ -169,7 +210,7 @@ export function PosScreen(): React.ReactElement {
         <BarcodeInput onScan={handleScan} isLoading={isLoading} />
 
         {/* كتالوج المنتجات المتسع والكامل بكامل المساحة */}
-        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }} className="resp-card-overflow">
           <ProductCatalog
             onSelectProduct={handleSelectCatalogProduct}
             refreshTrigger={catalogRefreshTrigger}
@@ -180,6 +221,7 @@ export function PosScreen(): React.ReactElement {
 
       {/* القسم الجانبي الأيسر: العميل، سلة المبيعات الحالية، ملخص الإجمالي، وأزرار الدفع والإجراءات */}
       <div
+        className={mobilePane === 'catalog' ? 'pos-pane-hidden-mobile' : 'pos-pane-mobile-full'}
         style={{
           display: 'flex',
           flexDirection: 'column',
@@ -197,8 +239,10 @@ export function PosScreen(): React.ReactElement {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: '#161B22',
-            border: '1px solid #262E3D',
+            flexWrap: 'wrap',
+            gap: 8,
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-light)',
             borderRadius: 12,
             flexShrink: 0,
           }}
@@ -206,10 +250,10 @@ export function PosScreen(): React.ReactElement {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <GlassIcon icon="person" size="xs" variant="gold" />
             <div>
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#F8FAFC' }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
                 {customerName || 'عميل نقدي سريع'}
               </div>
-              <div style={{ fontSize: 11, color: customerId ? '#10B981' : '#94A3B8' }}>
+              <div style={{ fontSize: 11, color: customerId ? '#10B981' : 'var(--text-muted)' }}>
                 {customerId ? 'عميل مسجل في الحسابات' : 'نقاط الولاء: 0 نقطة'}
               </div>
             </div>
@@ -226,9 +270,9 @@ export function PosScreen(): React.ReactElement {
                   }}
                   title="تغيير العميل"
                   style={{
-                    background: 'rgba(255, 184, 0, 0.15)',
-                    border: '1px solid rgba(255, 184, 0, 0.3)',
-                    color: '#FFB800',
+                    background: 'var(--color-primary-light)',
+                    border: '1px solid var(--border-accent)',
+                    color: 'var(--color-primary)',
                     fontSize: 11.5,
                     fontWeight: 700,
                     padding: '4px 8px',
@@ -278,9 +322,9 @@ export function PosScreen(): React.ReactElement {
                 }}
                 title="تحديد أو تسجيل عميل"
                 style={{
-                  background: 'rgba(255, 184, 0, 0.12)',
-                  border: '1px solid rgba(255, 184, 0, 0.3)',
-                  color: '#FFB800',
+                  background: 'var(--color-primary-light)',
+                  border: '1px solid var(--border-accent)',
+                  color: 'var(--color-primary)',
                   fontSize: 12,
                   fontWeight: 700,
                   padding: '5px 10px',
@@ -306,10 +350,10 @@ export function PosScreen(): React.ReactElement {
             minHeight: 0,
             display: 'flex',
             flexDirection: 'column',
-            backgroundColor: '#161B22',
+            backgroundColor: 'var(--bg-surface)',
             borderRadius: 14,
             overflow: 'hidden',
-            border: '1px solid #262E3D',
+            border: '1px solid var(--border-light)',
             padding: 0,
           }}
         >
@@ -320,26 +364,26 @@ export function PosScreen(): React.ReactElement {
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '10px 14px',
-              backgroundColor: '#1C222D',
-              borderBottom: '1.5px solid #262E3D',
+              backgroundColor: 'var(--bg-surface-soft)',
+              borderBottom: '1.5px solid var(--border-light)',
               flexShrink: 0,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <AppIcon name="shopping_cart" size={17} color="#FFB800" />
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#F8FAFC' }}>
+              <AppIcon name="shopping_cart" size={17} color="var(--color-primary)" />
+              <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
                 سلة المبيعات الحالية
               </span>
               <span
                 className="kbd-badge"
                 style={{
-                  backgroundColor: '#0B0E14',
-                  color: '#FFB800',
+                  backgroundColor: 'var(--bg-app)',
+                  color: 'var(--color-primary)',
                   padding: '2px 8px',
                   fontFamily: 'Space Grotesk, sans-serif',
                   fontSize: 11,
                   fontWeight: 700,
-                  borderColor: '#262E3D',
+                  borderColor: 'var(--border-light)',
                 }}
               >
                 {cart.length} صنف
@@ -396,9 +440,9 @@ export function PosScreen(): React.ReactElement {
           className="glass-card"
           style={{
             padding: '14px 16px',
-            backgroundColor: '#161B22',
+            backgroundColor: 'var(--bg-surface)',
             borderRadius: 14,
-            border: '1px solid #262E3D',
+            border: '1px solid var(--border-light)',
             boxShadow: 'none',
             flexShrink: 0,
             display: 'flex',
@@ -412,12 +456,14 @@ export function PosScreen(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
               paddingBottom: 8,
-              borderBottom: '1px solid #262E3D',
+              borderBottom: '1px solid var(--border-light)',
             }}
           >
             <div>
-              <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>
                 إجمالي الفاتورة النهائي
               </div>
               <div
@@ -426,13 +472,13 @@ export function PosScreen(): React.ReactElement {
                   alignItems: 'center',
                   gap: 8,
                   fontSize: 11.5,
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                   marginTop: 3,
                 }}
               >
-                <span>عدد الأصناف: <strong style={{ color: '#F8FAFC' }}>{cart.length}</strong></span>
+                <span>عدد الأصناف: <strong style={{ color: 'var(--text-main)' }}>{cart.length}</strong></span>
                 <span>•</span>
-                <span>إجمالي القطع: <strong style={{ color: '#F8FAFC' }}>{totalItemCount}</strong></span>
+                <span>إجمالي القطع: <strong style={{ color: 'var(--text-main)' }}>{totalItemCount}</strong></span>
               </div>
             </div>
 
@@ -442,7 +488,7 @@ export function PosScreen(): React.ReactElement {
                 style={{
                   fontSize: 28,
                   fontWeight: 800,
-                  color: '#FFB800',
+                  color: 'var(--color-primary)',
                   lineHeight: 1.1,
                   letterSpacing: '-0.5px',
                 }}
@@ -463,6 +509,23 @@ export function PosScreen(): React.ReactElement {
                   }}
                 >
                   خصم: {formatMoney(discountAmount)}-
+                </div>
+              )}
+              {taxAmount > 0 && (
+                <div
+                  style={{
+                    marginTop: 3,
+                    marginRight: 4,
+                    fontSize: 11,
+                    color: '#3B82F6',
+                    fontWeight: 600,
+                    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+                    padding: '2px 6px',
+                    borderRadius: 4,
+                    display: 'inline-block',
+                  }}
+                >
+                  ضريبة ({taxRate}%): {formatMoney(taxAmount)}+
                 </div>
               )}
             </div>
@@ -578,6 +641,7 @@ export function PosScreen(): React.ReactElement {
           </div>
         </div>
       </div>
+      </div>
 
       {/* نافذة الدفع */}
       <PaymentModal
@@ -586,6 +650,9 @@ export function PosScreen(): React.ReactElement {
         total={total}
         subtotal={subtotal}
         discount={discountAmount}
+        taxAmount={taxAmount}
+        taxRate={taxRate}
+        overrideToken={discountOverrideToken}
         cart={cart}
         customerId={customerId}
         customerName={customerName}
@@ -600,11 +667,30 @@ export function PosScreen(): React.ReactElement {
         }}
         onSaleComplete={(createdSale, autoPrint) => {
           clearCart();
+          setDiscountOverrideToken(undefined);
           setIsPaymentOpen(false);
           setAutoPrintAfterSale(autoPrint);
           setPreviewSale(createdSale);
           setCatalogRefreshTrigger((prev) => prev + 1);
         }}
+      />
+
+      {/* نافذة تفويض المدير عند تجاوز الكاشير سقف الخصم */}
+      <ManagerOverrideModal
+        isOpen={pendingHighDiscount !== null}
+        title="تفويض المدير للخصم الإضافي"
+        actionDescription={`قيمة الخصم المطلوب تتجاوز سقف الكاشير المسموح (${maxCashierDiscountPercent}%). يرجى إدخال رمز PIN للمدير أو المالك للاعتماد.`}
+        permission={PERMISSIONS.POS_APPLY_DISCOUNT_HIGH}
+        onApproved={(authorizerName: string, token?: string) => {
+          if (pendingHighDiscount !== null) {
+            setDiscountAmount(pendingHighDiscount);
+            setDiscountOverrideToken(token);
+            setPendingHighDiscount(null);
+            setShowDiscountInput(false);
+            toastSuccess(`تم اعتماد الخصم بتفويض: ${authorizerName}`);
+          }
+        }}
+        onCancel={() => setPendingHighDiscount(null)}
       />
 
       {/* نافذة تحديد أو إضافة عميل للشاشة الرئيسية */}

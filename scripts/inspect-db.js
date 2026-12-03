@@ -14,6 +14,18 @@
 
 const fs = require('fs');
 const path = require('path');
+
+// التشغيل دائماً عبر محرك Electron لضمان توافق النسخة المترجمة من better-sqlite3
+if (!process.versions.electron) {
+  const { spawnSync } = require('child_process');
+  const electronPath = require('electron');
+  const res = spawnSync(electronPath, [__filename, ...process.argv.slice(2)], {
+    stdio: 'inherit',
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  });
+  process.exit(res.status ?? 0);
+}
+
 const Database = require('better-sqlite3');
 
 function formatBytes(bytes) {
@@ -26,8 +38,11 @@ function formatBytes(bytes) {
 
 function findDefaultDb() {
   const appData = process.env.APPDATA || (process.platform === 'darwin' ? process.env.HOME + '/Library/Preferences' : '/var/local');
-  const appDataDb = path.join(appData, 'cosmetics-pos-system', 'cosmetics_pos.db');
-  if (fs.existsSync(appDataDb)) return appDataDb;
+  const candidateDirs = ['mobix-pos-system', 'joker-phone-pos-system', 'cosmetics-pos-system'];
+  for (const dirName of candidateDirs) {
+    const appDataDb = path.join(appData, dirName, 'cosmetics_pos.db');
+    if (fs.existsSync(appDataDb)) return appDataDb;
+  }
 
   const localDb = path.join(process.cwd(), 'cosmetics_pos.db');
   if (fs.existsSync(localDb)) return localDb;

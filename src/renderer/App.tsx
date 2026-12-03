@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ToastProvider } from './components/common/ToastContext';
 import { UserProvider } from './lib/UserContext';
+import { SystematProvider, useSystemat } from './lib/SystematContext';
 import { MainLayout } from './components/layout/MainLayout';
 import { PosScreen } from './features/pos';
 import { ProductsScreen } from './features/products';
@@ -13,17 +14,23 @@ import { SettingsScreen } from './features/settings';
 import { InvoicesScreen } from './features/invoices';
 import { DatabaseInspectorScreen } from './features/db-inspector';
 import { RepairsScreen } from './features/repairs';
+import { MobileHubScreen } from './features/mobile-hub';
 import { CustomersScreen } from './features/customers';
-import { LoginPage, LockScreen, InitialSetupWizard } from './features/auth';
+import { SystematLoginPage, LockScreen, SystematAuthGateway } from './features/auth';
+import { SystematLandingPage } from './features/landing/SystematLandingPage';
+import { AdminPortalPage } from './features/admin';
 import { SafeUser } from '../shared/types/users.types';
+import { BusinessType } from '../shared/types/systemat.types';
+import { hasPermission, PERMISSIONS } from '../shared/constants/permissions';
 import { Loader2 } from 'lucide-react';
-import logoImg from './assets/logo.png';
+import logoImg from './assets/systemat-logo.jpg';
 import { api } from './lib/api';
 
 export type NavTab =
   | 'pos'
   | 'invoices'
   | 'repairs'
+  | 'mobile-hub'
   | 'customers'
   | 'products'
   | 'inventory'
@@ -35,20 +42,73 @@ export type NavTab =
   | 'db-inspector';
 
 export function AppContent(): React.ReactElement {
+  const { businessConfig, setTenant, refreshTenant, bi } = useSystemat();
   const [activeTab, setActiveTab] = useState<NavTab>('pos');
   const [currentUser, setCurrentUser] = useState<SafeUser | null>(null);
+  const [showAuthGateway, setShowAuthGateway] = useState<'register' | 'cloud-login' | null>(null);
+  const [preselectedBusinessType, setPreselectedBusinessType] = useState<BusinessType>('mobile_shop');
+  const [showLandingPage, setShowLandingPage] = useState(false);
+  const [showSuperAdmin, setShowSuperAdmin] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.hash.includes('admin') ||
+      new URLSearchParams(window.location.search).get('admin') === '1'
+    );
+  });
   const [isLocked, setIsLocked] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
   const [isSetupCompleted, setIsSetupCompleted] = useState(true);
 
   const lastActivityReport = useRef(0);
 
-  // إعادة التوجيه لشاشة البيع في حال كان التبويب المحدد هو المحافظ أو فاحص الداتا بيز
+  // اختصار لوحة المفاتيح Ctrl+Shift+A ورابط #/admin لفتح لوحة الإدارة المركزية المدمجة
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash.includes('admin')) {
+        setShowSuperAdmin(true);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a')) {
+        e.preventDefault();
+        setShowSuperAdmin((prev) => !prev);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const exitSuperAdmin = () => {
+    setShowSuperAdmin(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('admin')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
+
+  // التأكد أن التبويب النشط متاح لنشاط المحل وصلاحيات الدور (RBAC)
   useEffect(() => {
     if ((activeTab as string) === 'db-inspector' || (activeTab as string) === 'wallets') {
       setActiveTab('pos');
+    } else if (activeTab === 'repairs' && !businessConfig.features.repairs) {
+      setActiveTab('pos');
+    } else if (activeTab === 'mobile-hub' && !businessConfig.features.usedPhoneTradeIn) {
+      setActiveTab('pos');
+    } else if (currentUser?.role) {
+      if (activeTab === 'products' && !hasPermission(currentUser.role, PERMISSIONS.PRODUCTS_MANAGE)) {
+        setActiveTab('pos');
+      } else if (activeTab === 'purchases' && !hasPermission(currentUser.role, PERMISSIONS.PURCHASES_CREATE)) {
+        setActiveTab('pos');
+      } else if (activeTab === 'reports' && !hasPermission(currentUser.role, PERMISSIONS.REPORTS_VIEW_STANDARD)) {
+        setActiveTab('pos');
+      } else if (activeTab === 'settings' && !hasPermission(currentUser.role, PERMISSIONS.SETTINGS_MANAGE)) {
+        setActiveTab('pos');
+      }
     }
-  }, [activeTab]);
+  }, [activeTab, businessConfig, currentUser]);
 
   // فحص الجلسة الحالية وحالة تهيئة النظام عند الإقلاع
   useEffect(() => {
@@ -60,6 +120,7 @@ export function AppContent(): React.ReactElement {
             setIsSetupCompleted((setupRes as any).isSetupCompleted);
           }
         }
+        await refreshTenant();
         if (api?.getCurrentUser) {
           const res = await api.getCurrentUser();
           if (res?.success && (res as any).data) {
@@ -74,9 +135,9 @@ export function AppContent(): React.ReactElement {
     };
 
     checkInitialSession();
-  }, []);
+  }, [refreshTenant]);
 
-  // الاستماع لأحداث القفل التلقائي من المعالج الرئيسي
+  // الاستماع لأحداث القفل التلقائي
   useEffect(() => {
     if (api?.onLockStateChanged) {
       const cleanup = api.onLockStateChanged((state: { isLocked: boolean }) => {
@@ -86,7 +147,6 @@ export function AppContent(): React.ReactElement {
     }
   }, []);
 
-  // رصد نشاط المستخدم لإعادة ضبط مؤقت القفل التلقائي للخمول (Throttled كل 10 ثوانٍ)
   const reportActivity = () => {
     const now = Date.now();
     if (now - lastActivityReport.current > 10000) {
@@ -112,71 +172,85 @@ export function AppContent(): React.ReactElement {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 16,
+          gap: 14,
           height: '100vh',
-          backgroundColor: '#0B0E14',
-          color: '#FFFFFF',
-          fontSize: 16,
+          backgroundColor: 'var(--bg-app)',
+          color: 'var(--text-main)',
+          fontSize: 15,
           fontWeight: 600,
-          fontFamily: 'inherit',
-          direction: 'rtl',
+          fontFamily: 'var(--font-family)',
         }}
       >
         <div
           style={{
-            width: 90,
-            height: 90,
-            borderRadius: '20px',
-            padding: 3,
-            background: 'linear-gradient(135deg, #FFB800 0%, #FF9500 100%)',
-            boxShadow: '0 12px 32px -4px rgba(255, 184, 0, 0.45)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginBottom: 6,
+            width: 78,
+            height: 78,
+            borderRadius: 16,
+            overflow: 'hidden',
+            border: '1px solid var(--border-light)',
           }}
         >
           <img
             src={logoImg}
-            alt="شعار موبيكس"
-            style={{
-              width: '100%',
-              height: '100%',
-              borderRadius: '18px',
-              objectFit: 'cover',
-              backgroundColor: '#0B0E14',
-            }}
+            alt="Systemat"
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
         </div>
-        <Loader2 size={32} color="#FFB800" style={{ animation: 'spin 1s linear infinite' }} />
-        <span style={{ fontWeight: 700, color: '#F8FAFC', letterSpacing: '0.3px' }}>
-          جاري تهيئة وتشغيل نظام موبيكس (Mobix)...
+        <Loader2 size={26} color="var(--color-primary)" style={{ animation: 'spin 1s linear infinite' }} />
+        <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+          {bi('جاري تهيئة منصة سيستمات...', 'Initializing Systemat Platform...')}
         </span>
       </div>
     );
   }
 
-  // إذا لم يتم إعداد النظام لأول مرة، نعرض معالج الإعداد الأولي
-  if (!isSetupCompleted) {
+  if (showSuperAdmin) {
+    return <AdminPortalPage onExit={exitSuperAdmin} />;
+  }
+
+  if (showAuthGateway) {
     return (
-      <InitialSetupWizard
-        onSetupComplete={(user) => {
+      <SystematAuthGateway
+        initialMode={showAuthGateway}
+        initialBusinessType={preselectedBusinessType}
+        onCancel={() => setShowAuthGateway(null)}
+        onSetupComplete={(user, tenant) => {
           setCurrentUser(user);
+          if (tenant) setTenant(tenant);
           setIsSetupCompleted(true);
+          setShowAuthGateway(null);
+          setShowLandingPage(false);
           setIsLocked(false);
         }}
       />
     );
   }
 
-  // إذا لم يكن هناك مستخدم مسجل الدخول، نعرض شاشة تسجيل الدخول
+  // عند التشغيل لأول مرة (أو عند فتح صفحة الهبوط التعريفية) تعرض واجهة سيستمات الرئيسية
+  if (!isSetupCompleted || showLandingPage) {
+    return (
+      <SystematLandingPage
+        onStartRegister={(type) => {
+          if (type) setPreselectedBusinessType(type);
+          setShowAuthGateway('register');
+        }}
+        onOpenCloudLogin={() => setShowAuthGateway('cloud-login')}
+        onBackToLocalLogin={isSetupCompleted ? () => setShowLandingPage(false) : undefined}
+        onOpenSuperAdmin={() => setShowSuperAdmin(true)}
+      />
+    );
+  }
+
   if (!currentUser) {
     return (
-      <LoginPage
+      <SystematLoginPage
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           setIsLocked(false);
         }}
+        onOpenStoreRegistration={() => setShowLandingPage(true)}
+        onOpenCloudLogin={() => setShowAuthGateway('cloud-login')}
+        onOpenSuperAdmin={() => setShowSuperAdmin(true)}
       />
     );
   }
@@ -198,7 +272,6 @@ export function AppContent(): React.ReactElement {
         onMouseMove={reportActivity}
         style={{ height: '100%', width: '100%' }}
       >
-        {/* شاشة القفل عند الخمول */}
         {isLocked && (
           <LockScreen
             currentUser={currentUser}
@@ -212,19 +285,21 @@ export function AppContent(): React.ReactElement {
           onSelectTab={setActiveTab}
           currentUser={currentUser}
           onLogout={handleLogout}
+          onOpenSuperAdmin={() => setShowSuperAdmin(true)}
         >
           {activeTab === 'pos' && <PosScreen />}
           {activeTab === 'invoices' && <InvoicesScreen />}
-          {activeTab === 'repairs' && <RepairsScreen />}
+          {activeTab === 'repairs' && businessConfig.features.repairs && <RepairsScreen />}
+          {activeTab === 'mobile-hub' && businessConfig.features.usedPhoneTradeIn && <MobileHubScreen />}
           {activeTab === 'customers' && <CustomersScreen />}
-          {activeTab === 'products' && <ProductsScreen />}
+          {activeTab === 'products' && hasPermission(currentUser.role, PERMISSIONS.PRODUCTS_MANAGE) && <ProductsScreen />}
           {activeTab === 'inventory' && <InventoryScreen />}
-          {activeTab === 'purchases' && <PurchasesScreen />}
+          {activeTab === 'purchases' && hasPermission(currentUser.role, PERMISSIONS.PURCHASES_CREATE) && <PurchasesScreen />}
           {activeTab === 'returns' && <ReturnsScreen />}
           {activeTab === 'cash' && <CashScreen />}
-          {activeTab === 'reports' && <ReportsScreen />}
-          {activeTab === 'settings' && <SettingsScreen />}
-          {activeTab === 'db-inspector' && <DatabaseInspectorScreen />}
+          {activeTab === 'reports' && hasPermission(currentUser.role, PERMISSIONS.REPORTS_VIEW_STANDARD) && <ReportsScreen />}
+          {activeTab === 'settings' && hasPermission(currentUser.role, PERMISSIONS.SETTINGS_MANAGE) && <SettingsScreen />}
+          {activeTab === 'db-inspector' && hasPermission(currentUser.role, PERMISSIONS.SETTINGS_MANAGE) && <DatabaseInspectorScreen />}
         </MainLayout>
       </div>
     </UserProvider>
@@ -233,9 +308,11 @@ export function AppContent(): React.ReactElement {
 
 export function App(): React.ReactElement {
   return (
-    <ToastProvider>
-      <AppContent />
-    </ToastProvider>
+    <SystematProvider>
+      <ToastProvider>
+        <AppContent />
+      </ToastProvider>
+    </SystematProvider>
   );
 }
 

@@ -64,21 +64,17 @@ export class AuditService {
       }
 
       if (!targetUserId || targetUserId <= 0) {
-        const u = db.prepare('SELECT id FROM users ORDER BY id ASC LIMIT 1').get() as
-          | { id: number }
-          | undefined;
+        const u = db
+          .prepare(
+            `SELECT id FROM users
+             ORDER BY is_active DESC, CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END, id ASC
+             LIMIT 1`
+          )
+          .get() as { id: number } | undefined;
         if (u) {
           targetUserId = u.id;
         } else {
-          try {
-            db.prepare(`
-              INSERT OR IGNORE INTO users (id, username, password_hash, display_name, role, is_active, created_at)
-              VALUES (1, 'system', 'system', 'النظام', 'admin', 1, datetime('now'))
-            `).run();
-            targetUserId = 1;
-          } catch {
-            return;
-          }
+          return;
         }
       }
 

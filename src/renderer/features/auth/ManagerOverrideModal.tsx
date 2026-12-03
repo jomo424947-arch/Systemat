@@ -11,7 +11,7 @@ interface ManagerOverrideModalProps {
   title?: string;
   actionDescription?: string;
   permission: Permission;
-  onApproved: (authorizerName: string) => void;
+  onApproved: (authorizerName: string, overrideToken?: string) => void;
   onCancel: () => void;
 }
 
@@ -107,15 +107,14 @@ export function ManagerOverrideModal({
     try {
       const electron = (window as any).electron;
       if (!electron?.requestOverride) {
-        sounds.playSaleSuccess();
-        onApproved('المدير (تجريبي)');
+        triggerError('تعذر الاتصال بخدمة التحقق من صلاحية المدير.');
         return;
       }
 
       const res = await electron.requestOverride(permission, effectivePin);
       if (res?.success) {
         sounds.playSaleSuccess();
-        onApproved(res.authorizedBy || 'المدير');
+        onApproved(res.authorizedBy || 'المدير', res.overrideToken);
         setPin('');
       } else {
         triggerError(res?.error || 'رمز PIN غير صحيح أو لا يملك صلاحية التخطي');
@@ -137,15 +136,15 @@ export function ManagerOverrideModal({
     >
       <div
         className={isShaking ? 'animate-shake' : ''}
-        style={{ display: 'flex', flexDirection: 'column', gap: 16, direction: 'rtl' }}
+        style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
       >
         <div
           style={{
-            backgroundColor: '#FFF9EB',
-            border: '1px solid #F5E2B5',
+            backgroundColor: 'var(--badge-warn-bg)',
+            border: '1px solid rgba(217, 119, 6, 0.3)',
             borderRadius: 12,
             padding: '12px 14px',
-            color: '#7A5A12',
+            color: 'var(--badge-warn-text)',
             fontSize: 13,
             lineHeight: 1.5,
             display: 'flex',
@@ -153,7 +152,7 @@ export function ManagerOverrideModal({
             gap: 10,
           }}
         >
-          <ShieldAlert size={20} color="#C59B27" />
+          <ShieldAlert size={20} color="var(--color-warning)" />
           <span>{actionDescription}</span>
         </div>
 
@@ -162,10 +161,10 @@ export function ManagerOverrideModal({
             className="animate-slide-up"
             style={{
               backgroundColor: 'var(--color-danger-bg)',
-              border: '1px solid #F5C6CB',
+              border: '1px solid rgba(var(--color-danger-rgb), 0.3)',
               borderRadius: 10,
               padding: '10px 14px',
-              color: 'var(--color-danger)',
+              color: 'var(--color-danger-text)',
               fontSize: 13,
               display: 'flex',
               alignItems: 'center',
@@ -185,9 +184,9 @@ export function ManagerOverrideModal({
             alignItems: 'center',
             gap: 12,
             height: 50,
-            backgroundColor: '#0B0E14',
+            backgroundColor: 'var(--bg-app)',
             borderRadius: 12,
-            border: '1px solid #262E3D',
+            border: '1px solid var(--border-light)',
           }}
         >
           {[0, 1, 2, 3].map((idx) => (
@@ -197,7 +196,7 @@ export function ManagerOverrideModal({
                 width: 14,
                 height: 14,
                 borderRadius: '50%',
-                backgroundColor: idx < pin.length ? '#FFB800' : '#262E3D',
+                backgroundColor: idx < pin.length ? 'var(--color-primary)' : 'var(--border-light)',
                 transform: idx < pin.length ? 'scale(1.25)' : 'scale(1)',
                 transition: 'all 0.15s ease',
               }}
@@ -223,14 +222,14 @@ export function ManagerOverrideModal({
                 fontSize: 20,
                 fontWeight: 700,
                 borderRadius: 10,
-                border: '1px solid #262E3D',
-                backgroundColor: '#0B0E14',
-                color: '#F8FAFC',
+                border: '1px solid var(--border-light)',
+                backgroundColor: 'var(--bg-app)',
+                color: 'var(--text-main)',
                 cursor: 'pointer',
                 transition: 'all 0.15s ease',
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#1C222D')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0B0E14')}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-soft)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-app)')}
             >
               {d}
             </button>
@@ -259,13 +258,13 @@ export function ManagerOverrideModal({
               fontSize: 20,
               fontWeight: 700,
               borderRadius: 10,
-              border: '1px solid #262E3D',
-              backgroundColor: '#0B0E14',
-              color: '#F8FAFC',
+              border: '1px solid var(--border-light)',
+              backgroundColor: 'var(--bg-app)',
+              color: 'var(--text-main)',
               cursor: 'pointer',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#1C222D')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0B0E14')}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-soft)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-app)')}
           >
             0
           </button>
@@ -277,13 +276,13 @@ export function ManagerOverrideModal({
               fontSize: 18,
               fontWeight: 700,
               borderRadius: 10,
-              border: '1px solid #262E3D',
-              backgroundColor: '#0B0E14',
-              color: '#CBD5E1',
+              border: '1px solid var(--border-light)',
+              backgroundColor: 'var(--bg-app)',
+              color: 'var(--text-secondary)',
               cursor: 'pointer',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#1C222D')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0B0E14')}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-soft)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-app)')}
           >
             <Delete size={20} />
           </button>

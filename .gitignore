@@ -23,7 +23,12 @@ node_modules/
 dist/
 dist-electron/
 release/
+Systemat/
 out/
+build/.prebuild-cache/
+android/app/build/
+android/.gradle/
+android/build/
 
 # Database files & SQLite WAL
 *.db
@@ -51,7 +56,11 @@ out/
 .DS_Store
 Thumbs.db
 
-# Temporary
+# Temporary & Local Tooling
 .temp/
 supabase/.temp/
+*.tsbuildinfo
+.agents/
+skills-lock.json
+Systemat_Website-*.txt
 

@@ -87,12 +87,12 @@ export class CloudLicenseService {
 
       const raw = `${host}:${user}:${cpus}:${platform}:${arch}`;
       const hash = crypto.createHash('sha256').update(raw).digest('hex').toUpperCase();
-      const formatted = `JKR-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
+      const formatted = `SYS-${hash.slice(0, 4)}-${hash.slice(4, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}`;
 
       this.setSetting('cloud_machine_id', formatted);
       return formatted;
     } catch {
-      const fallback = `JKR-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+      const fallback = `SYS-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
       this.setSetting('cloud_machine_id', fallback);
       return fallback;
     }
@@ -245,14 +245,36 @@ export class CloudLicenseService {
       let data: any = null;
       let error: any = null;
 
-      // 1. الاستدعاء المباشر عبر قاعدة البيانات (RPC) وهو الأسرع والأكثر اعتمادية
+      // 1. التحقق المباشر من اشتراك المتجر في منصة سيستمات عبر الدالة السحابية الموحدة
       try {
-        const rpcRes = await client.rpc('verify_license', {
-          p_license_key: licenseId,
+        const rpcRes = await client.rpc('systemat_get_my_tenant', {
           p_machine_id: machineId,
+          p_device_name: os.hostname() || 'Systemat-Desktop',
+          p_platform: os.platform(),
         });
-        if (rpcRes.data) {
-          data = rpcRes.data;
+        const rpcBody = rpcRes.data as any;
+        if (rpcBody && !rpcBody.error && (rpcBody.tenant || rpcBody.id)) {
+          const t = rpcBody.tenant || rpcBody;
+          if (t.subscription_status === 'suspended') {
+            data = {
+              error: 'LICENSE_REVOKED',
+              status: 'revoked',
+              updates_until: t.subscription_ends_at || t.trial_ends_at,
+              message: 'هذا المتجر موقوف حالياً من قبل إدارة سيستمات.',
+            };
+          } else {
+            data = {
+              valid: true,
+              license_id: t.id,
+              license_key: t.license_key,
+              customer_name: t.store_name,
+              customer_email: t.owner_email,
+              machine_id: machineId,
+              features: Array.isArray(t.enabled_modules) ? t.enabled_modules : ['cloud_backup', 'cloud_sync'],
+              updates_until: t.subscription_ends_at || t.trial_ends_at,
+              status: 'active',
+            };
+          }
           error = null;
         } else if (rpcRes.error) {
           error = rpcRes.error;
@@ -261,65 +283,48 @@ export class CloudLicenseService {
         error = e;
       }
 
-      // 2. إذا لم تكن دالة RPC متاحة، المحاولة عبر الدالة السحابية Edge Function
+      // 2. قراءة احتياطية مباشرة من جدول المتاجر الموحد public.tenants في سيستمات
       if (error || !data) {
         try {
-          const fnRes = await client.functions.invoke('verify-license', {
-            body: {
-              license_id: licenseId,
-              machine_id: machineId,
-            },
-          });
-          if (fnRes.data) {
-            data = fnRes.data;
-            error = null;
-          }
-        } catch {
-          // تجاهل
-        }
-      }
+          const cleanKey = licenseId.trim();
+          const isEmail = cleanKey.includes('@');
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanKey);
 
-      // 3. محاولة مباشرة احتياطية عبر قراءة جدول licenses في Supabase
-      if (error || !data) {
-        try {
-          const isEmail = licenseId.includes('@');
-          let q = client.from('licenses').select('*');
+          let q = client.from('tenants').select('*').is('deleted_at', null);
           if (isEmail) {
-            q = q.ilike('customer_email', licenseId);
+            q = q.eq('owner_email', cleanKey.toLowerCase());
+          } else if (isUuid) {
+            q = q.eq('id', cleanKey);
           } else {
-            q = q.or(`license_key.eq.${licenseId},id.eq.${licenseId}`);
+            q = q.eq('license_key', cleanKey.toUpperCase());
           }
-          const { data: row, error: qErr } = await q.maybeSingle();
+          const { data: rows, error: qErr } = await q.order('created_at', { ascending: false }).limit(1);
+          const row = Array.isArray(rows) ? rows[0] : null;
           if (row && !qErr) {
-            if (row.status === 'revoked') {
+            if (row.subscription_status === 'suspended') {
               data = {
                 error: 'LICENSE_REVOKED',
                 status: 'revoked',
-                updates_until: row.updates_until,
+                updates_until: row.subscription_ends_at || row.trial_ends_at,
                 message: 'هذا الحساب تم إيقافه من قبل الإدارة.',
               };
-            } else if (!row.machine_id || row.machine_id === machineId) {
+            } else {
               data = {
                 valid: true,
                 license_id: row.id,
                 license_key: row.license_key,
-                customer_name: row.customer_name,
-                customer_email: row.customer_email,
+                customer_name: row.store_name,
+                customer_email: row.owner_email,
                 machine_id: machineId,
-                features: row.features,
-                updates_until: row.updates_until,
-                status: row.status,
-              };
-            } else {
-              data = {
-                error: 'MACHINE_MISMATCH',
-                message: 'هذا الحساب مفعل بالفعل على جهاز كمبيوتر آخر. يرجى التواصل مع الإدارة لفك ربط الجهاز القديم.',
+                features: Array.isArray(row.enabled_modules) ? row.enabled_modules : ['cloud_backup', 'cloud_sync'],
+                updates_until: row.subscription_ends_at || row.trial_ends_at,
+                status: 'active',
               };
             }
             error = null;
           }
         } catch {
-          // تجاهل
+          // تجاهل والعودة للحالة المحلية
         }
       }
 

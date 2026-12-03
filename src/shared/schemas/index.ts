@@ -5,3 +5,4 @@ export * from './users.schema';
 export * from './cash.schema';
 export * from './audit.schema';
 export * from './backup.schema';
+export * from './customers.schema';

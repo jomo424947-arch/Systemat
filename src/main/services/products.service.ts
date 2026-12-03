@@ -88,25 +88,15 @@ export class ProductsService {
   }
 
   /**
-   * التحقق من معرف المستخدم وضمان وجوده في قاعدة البيانات لتفادي أخطاء الـ Foreign Key
+   * التحقق من معرف المستخدم وإرجاع معرف صالح إن وُجد دون إنشاء مستخدمين وهميين
    */
-  private resolveUserId(db: Database.Database, userId?: number): number {
+  private resolveOptionalUserId(db: Database.Database, userId?: number): number | undefined {
     if (userId && userId > 0) {
       const u = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
       if (u) return userId;
     }
     const anyUser = db.prepare('SELECT id FROM users ORDER BY id ASC LIMIT 1').get() as { id: number } | undefined;
-    if (anyUser) return anyUser.id;
-
-    try {
-      db.prepare(`
-        INSERT OR IGNORE INTO users (id, username, password_hash, display_name, role, is_active, created_at)
-        VALUES (1, 'system', 'system', 'نظام موبيكس', 'admin', 1, datetime('now'))
-      `).run();
-      return 1;
-    } catch {
-      return 1;
-    }
+    return anyUser?.id;
   }
 
   /**
@@ -182,9 +172,13 @@ export class ProductsService {
 
       const insertProduct = db.prepare(`
         INSERT INTO products (
-          uuid, category_id, brand_id, name_ar, name_en, unit, image_path, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), datetime('now'))
+          uuid, category_id, brand_id, name_ar, name_en, unit, image_path, metadata, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), datetime('now'))
       `);
+
+      const metadataJson = (input as any).metadata
+        ? JSON.stringify((input as any).metadata)
+        : '{}';
 
       const pResult = insertProduct.run(
         productUuid,
@@ -193,7 +187,8 @@ export class ProductsService {
         input.name_ar.trim(),
         input.name_en?.trim() ?? null,
         input.unit ?? 'قطعة',
-        (input as any).image_path ?? null
+        (input as any).image_path ?? null,
+        metadataJson
       );
       productId = Number(pResult.lastInsertRowid);
 
@@ -268,33 +263,47 @@ export class ProductsService {
           });
         }
 
-        // إنشاء الدفعة الافتتاحية للمخزون إذا تم إدخال رصيد أولي أكبر من الصفر
+        // إنشاء الدفعة الافتتاحية للمخزون إذا تم إدخال رصيد أولي أكبر من الصفر أو بيانات تشغيلة وصلاحية
         const initialStock = Number((vInput as any).initial_stock) || 0;
-        if (initialStock > 0) {
-          const effectiveUserId = this.resolveUserId(db, actorUserId);
-          const batchNo = `INIT-${Date.now().toString().slice(-6)}`;
+        const customBatchNo = (vInput as any).batch_no ? String((vInput as any).batch_no).trim() : '';
+        const customExpiryDate = (vInput as any).expiry_date ? String((vInput as any).expiry_date).trim() : null;
+        if (initialStock > 0 || customBatchNo || customExpiryDate) {
+          const effectiveUserId = this.resolveOptionalUserId(db, actorUserId);
+          const batchNo = customBatchNo || `INIT-${Date.now().toString().slice(-6)}`;
+          const initialQtyDirect = effectiveUserId ? 0 : initialStock;
           const batchRes = db.prepare(`
-            INSERT INTO batches (variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at)
-            VALUES (?, ?, NULL, ?, 0, datetime('now'))
-          `).run(variantId, batchNo, (vInput as any).cost_price ?? 0);
+            INSERT INTO batches (uuid, variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+          `).run(
+            crypto.randomUUID(),
+            variantId,
+            batchNo,
+            customExpiryDate || null,
+            (vInput as any).cost_price ?? 0,
+            initialQtyDirect
+          );
           const batchId = Number(batchRes.lastInsertRowid);
 
-          // إدراج حركة المخزون (سيقوم مشغل trg_movement_apply بزيادة qty_remaining في الدفعة)
-          db.prepare(`
-            INSERT INTO stock_movements (batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
-            VALUES (?, 'adjust_in', ?, 'initial_stock', ?, ?, 'رصيد مخزون افتتاحي عند إضافة المنتج', datetime('now'))
-          `).run(batchId, initialStock, productId, effectiveUserId);
+          // إدراج حركة المخزون عند وجود مستخدم نشط (سيقوم مشغل trg_movement_apply بزيادة qty_remaining في الدفعة)
+          if (initialStock > 0 && effectiveUserId) {
+            db.prepare(`
+              INSERT INTO stock_movements (uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+              VALUES (?, ?, 'adjust_in', ?, 'initial_stock', ?, ?, 'رصيد مخزون افتتاحي عند إضافة المنتج', datetime('now'))
+            `).run(crypto.randomUUID(), batchId, initialStock, productId, effectiveUserId);
+          }
         }
       }
 
-      const effectiveAuditUserId = this.resolveUserId(db, actorUserId);
-      this.auditService.log({
-        userId: effectiveAuditUserId,
-        action: 'CREATE_PRODUCT',
-        entityType: 'products',
-        entityId: productId,
-        details: { name_ar: input.name_ar, variants_count: input.variants.length },
-      });
+      const effectiveAuditUserId = this.resolveOptionalUserId(db, actorUserId);
+      if (effectiveAuditUserId) {
+        this.auditService.log({
+          userId: effectiveAuditUserId,
+          action: 'CREATE_PRODUCT',
+          entityType: 'products',
+          entityId: productId,
+          details: { name_ar: input.name_ar, variants_count: input.variants.length },
+        });
+      }
     });
 
     createTx();
@@ -354,6 +363,10 @@ export class ProductsService {
       if ((input as any).image_path !== undefined) {
         updates.push('image_path = ?');
         params.push((input as any).image_path ?? null);
+      }
+      if ((input as any).metadata !== undefined) {
+        updates.push('metadata = ?');
+        params.push(JSON.stringify((input as any).metadata || {}));
       }
       if (input.is_active !== undefined) {
         updates.push('is_active = ?');
@@ -467,43 +480,118 @@ export class ProductsService {
           }
         }
 
-        // 4. تسوية رصيد المخزون في حال تم تحديده
+        // 4. تسوية رصيد المخزون بدقة ضد إجمالي كافة الدفعات النشطة (إصلاح تلف الدفعات المتعددة)
         if ((input as any).stock !== undefined && (input as any).stock !== null) {
           const newStock = Number((input as any).stock);
           if (!isNaN(newStock) && newStock >= 0) {
-            const effectiveUserId = this.resolveUserId(db, actorUserId);
-            const batch = db
-              .prepare('SELECT id, qty_remaining FROM batches WHERE variant_id = ? ORDER BY id ASC LIMIT 1')
-              .get(targetVariantId) as { id: number; qty_remaining: number } | undefined;
+            const effectiveUserId = this.resolveOptionalUserId(db, actorUserId);
+            const activeBatches = db
+              .prepare(`
+                SELECT id, qty_remaining
+                FROM batches
+                WHERE variant_id = ?
+                  AND (expiry_date IS NULL OR expiry_date >= date('now'))
+                ORDER BY expiry_date ASC NULLS LAST, id ASC
+              `)
+              .all(targetVariantId) as { id: number; qty_remaining: number }[];
 
-            if (batch) {
-              const diff = newStock - batch.qty_remaining;
-              if (diff !== 0) {
-                const moveType = diff > 0 ? 'adjust_in' : 'adjust_out';
-                // مشغل trg_movement_apply يقوم تلقائياً بزيادة NEW.qty إلى batches.qty_remaining
-                // لذلك يجب إدراج diff بإشارته (+ للزيادة، - للنقصان) بدون تعديل يدوي مباشر للدفعة
+            const currentTotalStock = activeBatches.reduce((sum, b) => sum + b.qty_remaining, 0);
+            const diff = newStock - currentTotalStock;
+
+            if (diff > 0) {
+              let targetBatchId = activeBatches[activeBatches.length - 1]?.id;
+              if (!targetBatchId) {
+                const batchNo = (input as any).batch_no?.trim() || `B-INIT-${id}`;
+                const expiryDate = (input as any).expiry_date || null;
+                const unitCost = Number((input as any).cost_price) || 0;
+                const batchRes = db.prepare(`
+                  INSERT INTO batches (uuid, variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at, updated_at)
+                  VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+                `).run(
+                  crypto.randomUUID(),
+                  targetVariantId,
+                  batchNo,
+                  expiryDate,
+                  unitCost,
+                  effectiveUserId ? 0 : diff
+                );
+                targetBatchId = Number(batchRes.lastInsertRowid);
+                if (effectiveUserId) {
+                  db.prepare(`
+                    INSERT INTO stock_movements (uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+                    VALUES (?, ?, 'adjust_in', ?, 'initial_stock', ?, ?, 'رصيد مخزون من تعديل الصنف', datetime('now'))
+                  `).run(crypto.randomUUID(), targetBatchId, diff, id, effectiveUserId);
+                }
+              } else if (effectiveUserId) {
                 db.prepare(`
-                  INSERT INTO stock_movements (batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
-                  VALUES (?, ?, ?, 'manual_adjustment', ?, ?, 'تسوية يدوية للرصيد من تعديل الصنف', datetime('now'))
-                `).run(batch.id, moveType, diff, id, effectiveUserId);
+                  INSERT INTO stock_movements (uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+                  VALUES (?, ?, 'adjust_in', ?, 'manual_adjustment', ?, ?, 'تسوية زيادة للرصيد من تعديل الصنف', datetime('now'))
+                `).run(crypto.randomUUID(), targetBatchId, diff, id, effectiveUserId);
+              } else {
+                db.prepare("UPDATE batches SET qty_remaining = qty_remaining + ?, updated_at = datetime('now') WHERE id = ?").run(
+                  diff,
+                  targetBatchId
+                );
               }
-            } else if (newStock > 0) {
-              const batchRes = db.prepare(`
-                INSERT INTO batches (variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at)
-                VALUES (?, ?, NULL, 0, 0, datetime('now'))
-              `).run(targetVariantId, `B-INIT-${id}`);
-              const newBatchId = Number(batchRes.lastInsertRowid);
-              db.prepare(`
-                INSERT INTO stock_movements (batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
-                VALUES (?, 'adjust_in', ?, 'initial_stock', ?, ?, 'رصيد مخزون من تعديل الصنف', datetime('now'))
-              `).run(newBatchId, newStock, id, effectiveUserId);
+            } else if (diff < 0) {
+              // توزيع النقص تدريجياً وفق FEFO عبر الدفعات النشطة
+              let toDeduct = Math.abs(diff);
+              for (const b of activeBatches) {
+                if (toDeduct <= 0) break;
+                if (b.qty_remaining <= 0) continue;
+                const take = Math.min(b.qty_remaining, toDeduct);
+                if (effectiveUserId) {
+                  db.prepare(`
+                    INSERT INTO stock_movements (uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+                    VALUES (?, ?, 'adjust_out', ?, 'manual_adjustment', ?, ?, 'تسوية نقص للرصيد من تعديل الصنف', datetime('now'))
+                  `).run(crypto.randomUUID(), b.id, -take, id, effectiveUserId);
+                } else {
+                  db.prepare("UPDATE batches SET qty_remaining = qty_remaining - ?, updated_at = datetime('now') WHERE id = ?").run(
+                    take,
+                    b.id
+                  );
+                }
+                toDeduct -= take;
+              }
+            }
+          }
+        }
+
+        // تحديث تكلفة ورقم التشغيلة وتاريخ الصلاحية لأحدث دفعة عند تمريرها في التعديل
+        if (
+          (input as any).cost_price !== undefined ||
+          (input as any).batch_no !== undefined ||
+          (input as any).expiry_date !== undefined
+        ) {
+          const latestBatch = db
+            .prepare('SELECT id FROM batches WHERE variant_id = ? ORDER BY id DESC LIMIT 1')
+            .get(targetVariantId) as { id: number } | undefined;
+          if (latestBatch) {
+            const bUpdates: string[] = [];
+            const bParams: any[] = [];
+            if ((input as any).cost_price !== undefined && !isNaN(Number((input as any).cost_price))) {
+              bUpdates.push('unit_cost = ?');
+              bParams.push(Math.max(0, Number((input as any).cost_price)));
+            }
+            if ((input as any).batch_no !== undefined && String((input as any).batch_no).trim()) {
+              bUpdates.push('batch_no = ?');
+              bParams.push(String((input as any).batch_no).trim());
+            }
+            if ((input as any).expiry_date !== undefined) {
+              bUpdates.push('expiry_date = ?');
+              bParams.push((input as any).expiry_date || null);
+            }
+            if (bUpdates.length > 0) {
+              bUpdates.push("updated_at = datetime('now')");
+              bParams.push(latestBatch.id);
+              db.prepare(`UPDATE batches SET ${bUpdates.join(', ')} WHERE id = ?`).run(...bParams);
             }
           }
         }
       }
 
       // 5. توثيق التحديث العام في سجل الرقابة
-      const effectiveAuditUserId = this.resolveUserId(db, actorUserId);
+      const effectiveAuditUserId = this.resolveOptionalUserId(db, actorUserId);
       const changes: Record<string, { old: any; new: any }> = {};
       if (input.name_ar !== undefined && input.name_ar !== oldProduct.name_ar) {
         changes.name_ar = { old: oldProduct.name_ar, new: input.name_ar };
@@ -515,16 +603,18 @@ export class ProductsService {
         changes.unit = { old: oldProduct.unit, new: input.unit };
       }
 
-      this.auditService.log({
-        userId: effectiveAuditUserId,
-        action: 'UPDATE_PRODUCT',
-        entityType: 'products',
-        entityId: id,
-        details: {
-          changes,
-          input_summary: input,
-        },
-      });
+      if (effectiveAuditUserId) {
+        this.auditService.log({
+          userId: effectiveAuditUserId,
+          action: 'UPDATE_PRODUCT',
+          entityType: 'products',
+          entityId: id,
+          details: {
+            changes,
+            input_summary: input,
+          },
+        });
+      }
     });
 
     updateTx();
@@ -950,8 +1040,10 @@ export class ProductsService {
         subClauses.push('p.name_ar LIKE ?');
         params.push(`%${p}%`);
       }
-      // البحث أيضاً في الاسم الإنجليزي والـ SKU والباركود بالاستعلام
+      // البحث أيضاً في الاسم الإنجليزي والمادة الفعالة (metadata) والـ SKU والباركود بالاستعلام
       subClauses.push('p.name_en LIKE ?');
+      params.push(`%${rawQuery}%`);
+      subClauses.push('p.metadata LIKE ?');
       params.push(`%${rawQuery}%`);
       subClauses.push('v.sku LIKE ?');
       params.push(`%${rawQuery}%`);

@@ -105,7 +105,7 @@ export function UserFormModal({
       onClose={onClose}
       title={isEditing ? 'تعديل بيانات المستخدم' : 'إضافة مستخدم جديد'}
     >
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16, direction: 'rtl' }}>
+      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {error && (
           <div
             style={{
@@ -122,7 +122,7 @@ export function UserFormModal({
         )}
 
         <div>
-          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
             الاسم الظاهر (الاسم بالكامل) *
           </label>
           <input
@@ -136,17 +136,17 @@ export function UserFormModal({
               height: 40,
               padding: '0 12px',
               borderRadius: 8,
-              border: '1.5px solid #262E3D',
+              border: '1.5px solid var(--border-light)',
               fontSize: 14,
               boxSizing: 'border-box',
-              backgroundColor: '#0B0E14',
-              color: '#F8FAFC',
+              backgroundColor: 'var(--bg-app)',
+              color: 'var(--text-main)',
             }}
           />
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
             اسم المستخدم لتسجيل الدخول *
           </label>
           <input
@@ -161,42 +161,45 @@ export function UserFormModal({
               height: 40,
               padding: '0 12px',
               borderRadius: 8,
-              border: '1.5px solid #262E3D',
+              border: '1.5px solid var(--border-light)',
               fontSize: 14,
               boxSizing: 'border-box',
-              backgroundColor: isEditing ? '#161B22' : '#0B0E14',
-              color: isEditing ? '#94A3B8' : '#F8FAFC',
+              backgroundColor: isEditing ? 'var(--bg-surface)' : 'var(--bg-app)',
+              color: isEditing ? 'var(--text-muted)' : 'var(--text-main)',
             }}
           />
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
             الدور والصلاحيات *
           </label>
           <select
             value={role}
             onChange={(e) => setRole(e.target.value as UserRole)}
+            disabled={isEditing && initialUser?.role === USER_ROLES.OWNER}
             style={{
               width: '100%',
               height: 40,
               padding: '0 12px',
               borderRadius: 8,
-              border: '1.5px solid #262E3D',
+              border: '1.5px solid var(--border-light)',
               fontSize: 14,
               boxSizing: 'border-box',
-              backgroundColor: '#0B0E14',
-              color: '#F8FAFC',
+              backgroundColor: 'var(--bg-app)',
+              color: 'var(--text-main)',
             }}
           >
             <option value={USER_ROLES.CASHIER}>كاشير (واجهة البيع السريع والوردية)</option>
             <option value={USER_ROLES.MANAGER}>مدير (إشراف تشغيلي واعتماد الخصومات)</option>
-            <option value={USER_ROLES.OWNER}>مالك (الصلاحيات الكاملة والأرباح والنسخ)</option>
+            {isEditing && initialUser?.role === USER_ROLES.OWNER && (
+              <option value={USER_ROLES.OWNER}>مالك المتجر (حساب المالك الأساسي)</option>
+            )}
           </select>
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
             {isEditing ? 'كلمة مرور جديدة (اتركها فارغة لعدم التغيير)' : 'كلمة المرور *'}
           </label>
           <input
@@ -210,17 +213,17 @@ export function UserFormModal({
               height: 40,
               padding: '0 12px',
               borderRadius: 8,
-              border: '1.5px solid #262E3D',
+              border: '1.5px solid var(--border-light)',
               fontSize: 14,
               boxSizing: 'border-box',
-              backgroundColor: '#0B0E14',
-              color: '#F8FAFC',
+              backgroundColor: 'var(--bg-app)',
+              color: 'var(--text-main)',
             }}
           />
         </div>
 
         <div>
-          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
             رمز الـ PIN للدخول السريع والتفويض (4 أرقام)
           </label>
           <input
@@ -234,11 +237,11 @@ export function UserFormModal({
               height: 40,
               padding: '0 12px',
               borderRadius: 8,
-              border: '1.5px solid #262E3D',
+              border: '1.5px solid var(--border-light)',
               fontSize: 14,
               boxSizing: 'border-box',
-              backgroundColor: '#0B0E14',
-              color: '#FFB800',
+              backgroundColor: 'var(--bg-app)',
+              color: 'var(--color-primary)',
               fontWeight: 700,
             }}
           />

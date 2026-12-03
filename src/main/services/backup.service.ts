@@ -7,7 +7,7 @@
 import path from 'path';
 import fs from 'fs';
 import type Database from 'better-sqlite3';
-import { getDatabase } from '../db/connection';
+import { getDatabase, closeDatabase, initializeDatabase } from '../db/connection';
 import { auditService as globalAuditService, AuditService } from './audit.service';
 
 export interface BackupResult {
@@ -59,7 +59,7 @@ export class BackupService {
     const db = this.getDb();
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const fileName = `cosmetics_backup_${timestamp}.db`;
+    const fileName = `systemat_backup_${timestamp}.db`;
 
     const targetDir = destinationPath || this.getDefaultBackupDir();
 
@@ -134,9 +134,30 @@ export class BackupService {
       });
     }
 
-    // إغلاق الاتصال الحالي ونسخ الملف
-    db.close();
+    // إغلاق الاتصال المركزي بأمان ومسح ملفات WAL/SHM قبل الاستبدال لمنع انهيار القاعدة
+    if (this.db) {
+      this.db.close();
+    } else {
+      closeDatabase();
+    }
+
+    for (const suffix of ['-wal', '-shm']) {
+      const sidecar = `${dbPath}${suffix}`;
+      try {
+        if (fs.existsSync(sidecar)) {
+          fs.unlinkSync(sidecar);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     fs.copyFileSync(backupFilePath, dbPath);
+
+    // إعادة فتح الاتصال بالقاعدة المستعادة فوراً لمنع بقاء مقبض مغلق
+    if (!this.db) {
+      initializeDatabase({ filename: dbPath });
+    }
 
     return true;
   }
@@ -199,9 +220,23 @@ export class BackupService {
    */
   async runAutoBackup(backupDir?: string, userId?: number): Promise<BackupResult> {
     const result = await this.createBackup(backupDir, userId);
-    this.rotateBackups(30, 5, backupDir);
 
     const db = this.getDb();
+    let retentionDays = 30;
+    try {
+      const retRow = db
+        .prepare("SELECT value FROM settings WHERE key = 'backup_retention_days'")
+        .get() as { value: string } | undefined;
+      if (retRow?.value) {
+        const parsed = parseInt(retRow.value, 10);
+        if (Number.isFinite(parsed) && parsed > 0) retentionDays = parsed;
+      }
+    } catch {
+      // ignore
+    }
+
+    this.rotateBackups(retentionDays, 5, backupDir);
+
     try {
       db.prepare(
         "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('last_auto_backup', ?, datetime('now'))"
@@ -369,7 +404,13 @@ export class BackupService {
       return [];
     }
 
-    const files = fs.readdirSync(targetDir).filter((f) => f.startsWith('cosmetics_backup_') && f.endsWith('.db'));
+    const files = fs
+      .readdirSync(targetDir)
+      .filter(
+        (f) =>
+          (f.startsWith('systemat_backup_') || f.startsWith('cosmetics_backup_')) &&
+          f.endsWith('.db')
+      );
 
     return files
       .map((f) => {

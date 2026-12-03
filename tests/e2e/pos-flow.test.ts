@@ -73,12 +73,12 @@ describe('POS End-to-End Complete Real-World Workflow', () => {
     const variantId = product.variants[0].id;
     const barcode = '6228889990001';
 
-    // 4. استلام دفعتين من المنتج بتواريخ صلاحية مختلفة
+    // 4. استلام دفعتين من المنتج بتواريخ صلاحية مختلفة (ديناميكية بالنسبة لتاريخ اليوم)
     // دفعة قريبة: تنتهي بعد شهر وبها قطعتان
     const b1 = db
       .prepare(`
         INSERT INTO batches (variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at)
-        VALUES (?, 'BATCH-A', '2026-11-15', 18000, 2, datetime('now'))
+        VALUES (?, 'BATCH-A', date('now', '+30 days'), 18000, 2, datetime('now'))
       `)
       .run(variantId);
     const batchAId = Number(b1.lastInsertRowid);
@@ -87,7 +87,7 @@ describe('POS End-to-End Complete Real-World Workflow', () => {
     const b2 = db
       .prepare(`
         INSERT INTO batches (variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at)
-        VALUES (?, 'BATCH-B', '2027-11-15', 18500, 10, datetime('now'))
+        VALUES (?, 'BATCH-B', date('now', '+365 days'), 18500, 10, datetime('now'))
       `)
       .run(variantId);
     const batchBId = Number(b2.lastInsertRowid);

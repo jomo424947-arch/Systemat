@@ -188,8 +188,8 @@ export function NewRepairModal({
     >
       <div
         style={{
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           borderRadius: 16,
           width: '100%',
           maxWidth: 780,
@@ -197,7 +197,7 @@ export function NewRepairModal({
           display: 'flex',
           flexDirection: 'column',
           boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.8)',
-          color: '#F0F6FC',
+          color: 'var(--text-main)',
           overflow: 'hidden',
         }}
         onClick={(e) => e.stopPropagation()}
@@ -206,11 +206,11 @@ export function NewRepairModal({
         <div
           style={{
             padding: '16px 22px',
-            borderBottom: '1px solid #262E3D',
+            borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: '#0B0E14',
+            backgroundColor: 'var(--bg-app)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -219,19 +219,19 @@ export function NewRepairModal({
                 width: 38,
                 height: 38,
                 borderRadius: 10,
-                backgroundColor: 'rgba(255, 184, 0, 0.15)',
+                backgroundColor: 'var(--color-primary-light)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Wrench size={22} color="#FFB800" />
+              <Wrench size={22} color="var(--color-primary)" />
             </div>
             <div>
-              <div style={{ fontWeight: 800, fontSize: 16, color: '#FFB800' }}>
+              <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--color-primary)' }}>
                 استلام جهاز جديد للصيانة
               </div>
-              <div style={{ fontSize: 12, color: '#94A3B8' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 تسجيل العطل ومواصفات الجهاز، وقبض العربون بفاتورة رسمية وإضافته للخزينة
               </div>
             </div>
@@ -241,7 +241,7 @@ export function NewRepairModal({
             style={{
               background: 'none',
               border: 'none',
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               cursor: 'pointer',
               padding: 4,
             }}
@@ -265,8 +265,8 @@ export function NewRepairModal({
           {/* 1. بيانات العميل */}
           <div
             style={{
-              backgroundColor: '#0B0E14',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-app)',
+              border: '1px solid var(--border-light)',
               borderRadius: 12,
               padding: 16,
             }}
@@ -275,7 +275,7 @@ export function NewRepairModal({
               style={{
                 fontSize: 13,
                 fontWeight: 700,
-                color: '#FFB800',
+                color: 'var(--color-primary)',
                 marginBottom: 12,
                 display: 'flex',
                 alignItems: 'center',
@@ -285,9 +285,9 @@ export function NewRepairModal({
               <User size={15} />
               <span>بيانات العميل</span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   اسم العميل <span style={{ color: '#EF4444' }}>*</span>
                 </label>
                 <Input
@@ -298,7 +298,7 @@ export function NewRepairModal({
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   رقم الهاتف (واتساب) <span style={{ color: '#EF4444' }}>*</span>
                 </label>
                 <Input
@@ -314,8 +314,8 @@ export function NewRepairModal({
           {/* 2. مواصفات الجهاز المستلم */}
           <div
             style={{
-              backgroundColor: '#0B0E14',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-app)',
+              border: '1px solid var(--border-light)',
               borderRadius: 12,
               padding: 16,
             }}
@@ -324,7 +324,7 @@ export function NewRepairModal({
               style={{
                 fontSize: 13,
                 fontWeight: 700,
-                color: '#FFB800',
+                color: 'var(--color-primary)',
                 marginBottom: 12,
                 display: 'flex',
                 alignItems: 'center',
@@ -337,7 +337,7 @@ export function NewRepairModal({
 
             {/* أزرار اختيار البراند السريعة */}
             <div style={{ marginBottom: 12 }}>
-              <label style={{ display: 'block', fontSize: 12, marginBottom: 6, color: '#CBD5E1' }}>
+              <label style={{ display: 'block', fontSize: 12, marginBottom: 6, color: 'var(--text-secondary)' }}>
                 ماركة الجهاز:
               </label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -351,9 +351,9 @@ export function NewRepairModal({
                       borderRadius: 8,
                       fontSize: 12,
                       fontWeight: deviceBrand === brand ? 700 : 500,
-                      border: `1px solid ${deviceBrand === brand ? '#FFB800' : '#262E3D'}`,
-                      backgroundColor: deviceBrand === brand ? 'rgba(255, 184, 0, 0.15)' : '#161B22',
-                      color: deviceBrand === brand ? '#FFB800' : '#CBD5E1',
+                      border: `1px solid ${deviceBrand === brand ? 'var(--color-primary)' : 'var(--border-light)'}`,
+                      backgroundColor: deviceBrand === brand ? 'var(--color-primary-light)' : 'var(--bg-surface)',
+                      color: deviceBrand === brand ? 'var(--color-primary)' : 'var(--text-secondary)',
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
                     }}
@@ -373,9 +373,9 @@ export function NewRepairModal({
               )}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 14 }}>
+            <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 14 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   موديل الجهاز <span style={{ color: '#EF4444' }}>*</span>
                 </label>
                 <Input
@@ -386,7 +386,7 @@ export function NewRepairModal({
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   لون الجهاز
                 </label>
                 <Input
@@ -397,9 +397,9 @@ export function NewRepairModal({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginTop: 12 }}>
+            <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginTop: 12 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   رمز القفل أو النمط (Passcode / Pattern)
                 </label>
                 <Input
@@ -409,7 +409,7 @@ export function NewRepairModal({
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   السيريال أو IMEI (اختياري)
                 </label>
                 <Input
@@ -424,8 +424,8 @@ export function NewRepairModal({
           {/* 3. العطل المشتكى منه والملحقات */}
           <div
             style={{
-              backgroundColor: '#0B0E14',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-app)',
+              border: '1px solid var(--border-light)',
               borderRadius: 12,
               padding: 16,
             }}
@@ -434,7 +434,7 @@ export function NewRepairModal({
               style={{
                 fontSize: 13,
                 fontWeight: 700,
-                color: '#FFB800',
+                color: 'var(--color-primary)',
                 marginBottom: 12,
                 display: 'flex',
                 alignItems: 'center',
@@ -446,7 +446,7 @@ export function NewRepairModal({
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+              <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                 العطل المشتكى منه <span style={{ color: '#EF4444' }}>*</span>
               </label>
               <textarea
@@ -457,10 +457,10 @@ export function NewRepairModal({
                 style={{
                   width: '100%',
                   padding: '8px 12px',
-                  backgroundColor: '#161B22',
-                  border: '1px solid #262E3D',
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-light)',
                   borderRadius: 8,
-                  color: '#F0F6FC',
+                  color: 'var(--text-main)',
                   fontSize: 13,
                   outline: 'none',
                   resize: 'none',
@@ -470,7 +470,7 @@ export function NewRepairModal({
             </div>
 
             <div style={{ marginTop: 12 }}>
-              <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+              <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                 حالة الجهاز الظاهرية (خدوش، كسور سابقة...)
               </label>
               <Input
@@ -481,7 +481,7 @@ export function NewRepairModal({
             </div>
 
             <div style={{ marginTop: 12 }}>
-              <label style={{ display: 'block', fontSize: 12, marginBottom: 6, color: '#CBD5E1' }}>
+              <label style={{ display: 'block', fontSize: 12, marginBottom: 6, color: 'var(--text-secondary)' }}>
                 الملحقات المستلمة مع الهاتف:
               </label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -497,9 +497,9 @@ export function NewRepairModal({
                         borderRadius: 20,
                         fontSize: 12,
                         fontWeight: 600,
-                        border: `1px solid ${isChecked ? '#FFB800' : '#262E3D'}`,
-                        backgroundColor: isChecked ? 'rgba(255, 184, 0, 0.15)' : '#161B22',
-                        color: isChecked ? '#FFB800' : '#94A3B8',
+                        border: `1px solid ${isChecked ? 'var(--color-primary)' : 'var(--border-light)'}`,
+                        backgroundColor: isChecked ? 'var(--color-primary-light)' : 'var(--bg-surface)',
+                        color: isChecked ? 'var(--color-primary)' : 'var(--text-muted)',
                         cursor: 'pointer',
                         transition: 'all 0.15s ease',
                       }}
@@ -515,8 +515,8 @@ export function NewRepairModal({
           {/* 4. الحساب المالي والعربون (الربط المالي الكامل) */}
           <div
             style={{
-              backgroundColor: '#0B0E14',
-              border: '1px solid #FFB800',
+              backgroundColor: 'var(--bg-app)',
+              border: '1px solid var(--color-primary)',
               borderRadius: 12,
               padding: 16,
             }}
@@ -525,7 +525,7 @@ export function NewRepairModal({
               style={{
                 fontSize: 13,
                 fontWeight: 700,
-                color: '#FFB800',
+                color: 'var(--color-primary)',
                 marginBottom: 12,
                 display: 'flex',
                 alignItems: 'center',
@@ -536,9 +536,9 @@ export function NewRepairModal({
               <span>الحساب المالي، العربون وسند القبض</span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.2fr 0.8fr', gap: 14 }}>
+            <div className="resp-grid-3" style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.2fr 0.8fr', gap: 14 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   التكلفة المتفق عليها / التقديرية (ج.م)
                 </label>
                 <Input
@@ -566,7 +566,7 @@ export function NewRepairModal({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: '#CBD5E1' }}>
+                <label style={{ display: 'block', fontSize: 12, marginBottom: 5, color: 'var(--text-secondary)' }}>
                   فترة الضمان (أيام)
                 </label>
                 <Input
@@ -581,10 +581,10 @@ export function NewRepairModal({
             {/* طريقة دفع العربون عند وجود عربون */}
             {depositAmount > 0 && (
               <div style={{ marginTop: 14 }}>
-                <label style={{ fontSize: 12, fontWeight: 700, color: '#CBD5E1', display: 'block', marginBottom: 8 }}>
+                <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 8 }}>
                   طريقة تحصيل العربون:
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                <div className="resp-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                   <button
                     type="button"
                     onClick={() => setDepositMethod('cash')}
@@ -593,9 +593,9 @@ export function NewRepairModal({
                       borderRadius: 8,
                       fontSize: 12,
                       fontWeight: 700,
-                      backgroundColor: depositMethod === 'cash' ? 'rgba(52, 211, 153, 0.2)' : '#161B22',
-                      border: `1.5px solid ${depositMethod === 'cash' ? '#34D399' : '#262E3D'}`,
-                      color: depositMethod === 'cash' ? '#34D399' : '#94A3B8',
+                      backgroundColor: depositMethod === 'cash' ? 'rgba(52, 211, 153, 0.2)' : 'var(--bg-surface)',
+                      border: `1.5px solid ${depositMethod === 'cash' ? '#34D399' : 'var(--border-light)'}`,
+                      color: depositMethod === 'cash' ? '#34D399' : 'var(--text-muted)',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -615,9 +615,9 @@ export function NewRepairModal({
                       borderRadius: 8,
                       fontSize: 12,
                       fontWeight: 700,
-                      backgroundColor: depositMethod === 'card' ? 'rgba(96, 165, 250, 0.2)' : '#161B22',
-                      border: `1.5px solid ${depositMethod === 'card' ? '#60A5FA' : '#262E3D'}`,
-                      color: depositMethod === 'card' ? '#60A5FA' : '#94A3B8',
+                      backgroundColor: depositMethod === 'card' ? 'rgba(96, 165, 250, 0.2)' : 'var(--bg-surface)',
+                      border: `1.5px solid ${depositMethod === 'card' ? '#60A5FA' : 'var(--border-light)'}`,
+                      color: depositMethod === 'card' ? '#60A5FA' : 'var(--text-muted)',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -637,9 +637,9 @@ export function NewRepairModal({
                       borderRadius: 8,
                       fontSize: 12,
                       fontWeight: 700,
-                      backgroundColor: depositMethod === 'wallet' ? 'rgba(245, 158, 11, 0.2)' : '#161B22',
-                      border: `1.5px solid ${depositMethod === 'wallet' ? '#F59E0B' : '#262E3D'}`,
-                      color: depositMethod === 'wallet' ? '#F59E0B' : '#94A3B8',
+                      backgroundColor: depositMethod === 'wallet' ? 'rgba(245, 158, 11, 0.2)' : 'var(--bg-surface)',
+                      border: `1.5px solid ${depositMethod === 'wallet' ? '#F59E0B' : 'var(--border-light)'}`,
+                      color: depositMethod === 'wallet' ? '#F59E0B' : 'var(--text-muted)',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
@@ -658,8 +658,8 @@ export function NewRepairModal({
             <div
               style={{
                 marginTop: 14,
-                backgroundColor: '#161B22',
-                border: '1px solid #262E3D',
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-light)',
                 borderRadius: 10,
                 padding: '12px 16px',
                 display: 'flex',
@@ -668,12 +668,12 @@ export function NewRepairModal({
               }}
             >
               <div>
-                <div style={{ fontSize: 12, color: '#94A3B8' }}>المتبقي للتحصيل عند تسليم الجهاز:</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>المتبقي للتحصيل عند تسليم الجهاز:</div>
                 <div style={{ fontSize: 11, color: '#34D399', marginTop: 2 }}>
                   التكلفة: {formatMoney(estimatedCost)} • العربون: {formatMoney(depositAmount)}
                 </div>
               </div>
-              <div style={{ fontSize: 20, fontWeight: 900, color: remainingPreview > 0 ? '#FFB800' : '#10B981' }}>
+              <div style={{ fontSize: 20, fontWeight: 900, color: remainingPreview > 0 ? 'var(--color-primary)' : '#10B981' }}>
                 {formatMoney(remainingPreview)}
               </div>
             </div>
@@ -683,11 +683,11 @@ export function NewRepairModal({
               style={{
                 marginTop: 10,
                 padding: '8px 12px',
-                backgroundColor: 'rgba(255, 184, 0, 0.08)',
-                border: '1px dashed #FFB800',
+                backgroundColor: 'var(--color-primary-light)',
+                border: '1px dashed var(--color-primary)',
                 borderRadius: 8,
                 fontSize: 11,
-                color: '#FFB800',
+                color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
@@ -708,9 +708,10 @@ export function NewRepairModal({
               marginTop: 10,
               display: 'flex',
               justifyContent: 'flex-end',
+              flexWrap: 'wrap',
               gap: 12,
               paddingTop: 12,
-              borderTop: '1px solid #262E3D',
+              borderTop: '1px solid var(--border-light)',
             }}
           >
             <Button variant="outline" type="button" onClick={onClose} disabled={isSubmitting}>
@@ -721,8 +722,8 @@ export function NewRepairModal({
               type="submit"
               disabled={isSubmitting}
               style={{
-                backgroundColor: '#FFB800',
-                color: '#000000',
+                backgroundColor: 'var(--color-primary)',
+                color: '#FFFFFF',
                 fontWeight: 800,
                 padding: '8px 22px',
               }}

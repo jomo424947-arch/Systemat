@@ -78,8 +78,8 @@ export function CustomersScreen(): React.ReactElement {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [currentUserId, setCurrentUserId] = useState<number>(1);
-  const [activeShiftId, setActiveShiftId] = useState<number>(1);
+  const [currentUserId, setCurrentUserId] = useState<number | undefined>(undefined);
+  const [activeShiftId, setActiveShiftId] = useState<number | null>(null);
 
   const fetchSessionInfo = async () => {
     try {
@@ -334,15 +334,16 @@ export function CustomersScreen(): React.ReactElement {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20, direction: 'rtl' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* شريط الإحصائيات العلوية KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
+      <div className="resp-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
         {/* إجمالي العملاء */}
         <div
+          className="glass-card"
           style={{
-            background: 'linear-gradient(135deg, rgba(22, 27, 34, 0.9) 0%, rgba(15, 18, 24, 0.9) 100%)',
-            border: '1px solid #262E3D',
-            borderRadius: 16,
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-light)',
+            borderRadius: 14,
             padding: '16px 20px',
             display: 'flex',
             alignItems: 'center',
@@ -350,8 +351,8 @@ export function CustomersScreen(): React.ReactElement {
           }}
         >
           <div>
-            <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>إجمالي العملاء المسجلين</div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>إجمالي العملاء المسجلين</div>
+            <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
               {customers.length} عميل
             </div>
           </div>
@@ -360,10 +361,11 @@ export function CustomersScreen(): React.ReactElement {
 
         {/* إجمالي الديون المستحقة */}
         <div
+          className="glass-card"
           style={{
-            background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.08) 0%, rgba(22, 27, 34, 0.9) 100%)',
-            border: '1px solid rgba(239, 68, 68, 0.3)',
-            borderRadius: 16,
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid rgba(var(--color-danger-rgb), 0.32)',
+            borderRadius: 14,
             padding: '16px 20px',
             display: 'flex',
             alignItems: 'center',
@@ -371,8 +373,8 @@ export function CustomersScreen(): React.ReactElement {
           }}
         >
           <div>
-            <div style={{ fontSize: 13, color: '#FCA5A5', fontWeight: 600 }}>إجمالي مديونيات العملاء (الآجل)</div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: '#EF4444', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: 'var(--color-danger-text)', fontWeight: 600 }}>إجمالي مديونيات العملاء (الآجل)</div>
+            <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--color-danger)', marginTop: 4 }}>
               {formatMoney(totalReceivables)}
             </div>
           </div>
@@ -381,10 +383,11 @@ export function CustomersScreen(): React.ReactElement {
 
         {/* عدد العملاء المدينين */}
         <div
+          className="glass-card"
           style={{
-            background: 'linear-gradient(135deg, rgba(255, 184, 0, 0.08) 0%, rgba(22, 27, 34, 0.9) 100%)',
-            border: '1px solid rgba(255, 184, 0, 0.3)',
-            borderRadius: 16,
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-accent)',
+            borderRadius: 14,
             padding: '16px 20px',
             display: 'flex',
             alignItems: 'center',
@@ -392,8 +395,8 @@ export function CustomersScreen(): React.ReactElement {
           }}
         >
           <div>
-            <div style={{ fontSize: 13, color: '#FCD34D', fontWeight: 600 }}>عملاء عليهم مستحقات مالية</div>
-            <div style={{ fontSize: 26, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: 'var(--badge-warn-text)', fontWeight: 600 }}>عملاء عليهم مستحقات مالية</div>
+            <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
               {debtorsCount} عميل مدين
             </div>
           </div>
@@ -403,23 +406,25 @@ export function CustomersScreen(): React.ReactElement {
 
       {/* شريط البحث والتصفية والإجراءات */}
       <div
+        className="resp-toolbar"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: 16,
-          backgroundColor: '#161B22',
+          flexWrap: 'wrap',
+          gap: 12,
+          backgroundColor: 'var(--bg-surface)',
           padding: '14px 18px',
           borderRadius: 14,
-          border: '1px solid #262E3D',
+          border: '1px solid var(--border-light)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, maxWidth: 650 }}>
+        <div className="resp-toolbar-wrap" style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, maxWidth: 650, flexWrap: 'wrap' }}>
           {/* حقل البحث */}
-          <div style={{ position: 'relative', flex: 1 }}>
+          <div style={{ position: 'relative', flex: '1 1 190px', minWidth: 180 }}>
             <Search
               size={18}
-              color="#94A3B8"
+              color="var(--text-muted)"
               style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)' }}
             />
             <input
@@ -433,14 +438,14 @@ export function CustomersScreen(): React.ReactElement {
                 height: 42,
                 paddingRight: 38,
                 fontSize: 14,
-                backgroundColor: '#0B0E14',
-                border: '1px solid #262E3D',
+                backgroundColor: 'var(--bg-app)',
+                border: '1px solid var(--border-light)',
               }}
             />
           </div>
 
           {/* أزرار الفلترة */}
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={() => {
@@ -453,9 +458,9 @@ export function CustomersScreen(): React.ReactElement {
                 fontSize: 12.5,
                 fontWeight: 700,
                 cursor: 'pointer',
-                border: filterType === 'all' ? '1px solid #FFB800' : '1px solid #262E3D',
-                backgroundColor: filterType === 'all' ? 'rgba(255, 184, 0, 0.15)' : '#0B0E14',
-                color: filterType === 'all' ? '#FFB800' : '#94A3B8',
+                border: filterType === 'all' ? '1px solid var(--color-primary)' : '1px solid var(--border-light)',
+                backgroundColor: filterType === 'all' ? 'var(--color-primary-light)' : 'var(--bg-app)',
+                color: filterType === 'all' ? 'var(--color-primary)' : 'var(--text-muted)',
               }}
             >
               الكل ({customers.length})
@@ -473,9 +478,9 @@ export function CustomersScreen(): React.ReactElement {
                 fontSize: 12.5,
                 fontWeight: 700,
                 cursor: 'pointer',
-                border: filterType === 'debtors' ? '1px solid #EF4444' : '1px solid #262E3D',
-                backgroundColor: filterType === 'debtors' ? 'rgba(239, 68, 68, 0.15)' : '#0B0E14',
-                color: filterType === 'debtors' ? '#EF4444' : '#94A3B8',
+                border: filterType === 'debtors' ? '1px solid #EF4444' : '1px solid var(--border-light)',
+                backgroundColor: filterType === 'debtors' ? 'rgba(239, 68, 68, 0.15)' : 'var(--bg-app)',
+                color: filterType === 'debtors' ? '#EF4444' : 'var(--text-muted)',
               }}
             >
               عليهم ديون ({debtorsCount})
@@ -493,9 +498,9 @@ export function CustomersScreen(): React.ReactElement {
                 fontSize: 12.5,
                 fontWeight: 700,
                 cursor: 'pointer',
-                border: filterType === 'zero' ? '1px solid #10B981' : '1px solid #262E3D',
-                backgroundColor: filterType === 'zero' ? 'rgba(16, 185, 129, 0.15)' : '#0B0E14',
-                color: filterType === 'zero' ? '#10B981' : '#94A3B8',
+                border: filterType === 'zero' ? '1px solid #10B981' : '1px solid var(--border-light)',
+                backgroundColor: filterType === 'zero' ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-app)',
+                color: filterType === 'zero' ? '#10B981' : 'var(--text-muted)',
               }}
             >
               خالصة المديونية
@@ -503,7 +508,7 @@ export function CustomersScreen(): React.ReactElement {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div className="resp-toolbar-wrap" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Button
             variant="secondary"
             onClick={() => {
@@ -531,10 +536,11 @@ export function CustomersScreen(): React.ReactElement {
       {/* جدول العملاء */}
       <div
         style={{
-          backgroundColor: '#161B22',
+          backgroundColor: 'var(--bg-surface)',
           borderRadius: 16,
-          border: '1px solid #262E3D',
-          overflow: 'hidden',
+          border: '1px solid var(--border-light)',
+          overflowX: 'auto',
+          WebkitOverflowScrolling: 'touch',
         }}
       >
         {filteredCustomers.length === 0 ? (
@@ -550,19 +556,20 @@ export function CustomersScreen(): React.ReactElement {
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
             <thead>
-              <tr style={{ backgroundColor: '#0B0E14', borderBottom: '1px solid #262E3D' }}>
-                <th style={{ padding: '14px 18px', fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>العميل</th>
-                <th style={{ padding: '14px 18px', fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>رقم الهاتف</th>
-                <th style={{ padding: '14px 18px', fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>المديونية الحالية</th>
-                <th style={{ padding: '14px 18px', fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>الحد الائتماني</th>
-                <th style={{ padding: '14px 18px', fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>المتبقي من الحد</th>
-                <th style={{ padding: '14px 18px', fontSize: 13, color: '#94A3B8', fontWeight: 600, textAlign: 'center' }}>إجراءات</th>
+              <tr style={{ backgroundColor: 'var(--bg-app)', borderBottom: '1px solid var(--border-light)' }}>
+                <th style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>العميل</th>
+                <th style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>رقم الهاتف</th>
+                <th style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>المديونية الحالية</th>
+                <th style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>الحد الائتماني</th>
+                <th style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>المتبقي من الحد</th>
+                <th style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-muted)', fontWeight: 600, textAlign: 'center' }}>إجراءات</th>
               </tr>
             </thead>
             <tbody>
               {filteredCustomers.map((cust) => {
-                const remainingLimit = cust.credit_limit - cust.balance;
-                const isOverLimit = cust.balance > cust.credit_limit;
+                const hasCreditLimit = cust.credit_limit > 0;
+                const remainingLimit = hasCreditLimit ? cust.credit_limit - cust.balance : 0;
+                const isOverLimit = hasCreditLimit && cust.balance > cust.credit_limit;
 
                 return (
                   <tr
@@ -594,23 +601,23 @@ export function CustomersScreen(): React.ReactElement {
                           {cust.name.slice(0, 1)}
                         </div>
                         <div>
-                          <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: 14 }}>{cust.name}</div>
+                          <div style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: 14 }}>{cust.name}</div>
                           {cust.notes && (
-                            <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>{cust.notes}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{cust.notes}</div>
                           )}
                         </div>
                       </div>
                     </td>
 
                     {/* الهاتف */}
-                    <td style={{ padding: '14px 18px', fontSize: 13, color: '#CBD5E1' }}>
+                    <td style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-secondary)' }}>
                       {cust.phone ? (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <Phone size={13} color="#94A3B8" />
+                          <Phone size={13} color="var(--text-muted)" />
                           <span style={{ direction: 'ltr' }}>{cust.phone}</span>
                         </div>
                       ) : (
-                        <span style={{ color: '#64748B' }}>---</span>
+                        <span style={{ color: 'var(--text-muted)' }}>---</span>
                       )}
                     </td>
 
@@ -633,8 +640,8 @@ export function CustomersScreen(): React.ReactElement {
                     </td>
 
                     {/* الحد الائتماني */}
-                    <td style={{ padding: '14px 18px', fontSize: 13, color: '#E2E8F0', fontWeight: 600 }}>
-                      {formatMoney(cust.credit_limit)}
+                    <td style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                      {hasCreditLimit ? formatMoney(cust.credit_limit) : 'مفتوح (بدون سقف)'}
                     </td>
 
                     {/* المتبقي من الحد */}
@@ -643,10 +650,20 @@ export function CustomersScreen(): React.ReactElement {
                         style={{
                           fontSize: 12.5,
                           fontWeight: 700,
-                          color: isOverLimit ? '#EF4444' : remainingLimit < 50000 ? '#F59E0B' : '#94A3B8',
+                          color: !hasCreditLimit
+                            ? '#10B981'
+                            : isOverLimit
+                              ? '#EF4444'
+                              : remainingLimit < 50000
+                                ? '#F59E0B'
+                                : 'var(--text-muted)',
                         }}
                       >
-                        {isOverLimit ? 'متجاوز الحد!' : formatMoney(remainingLimit)}
+                        {!hasCreditLimit
+                          ? 'متاح بدون سقف'
+                          : isOverLimit
+                            ? 'متجاوز الحد!'
+                            : formatMoney(remainingLimit)}
                       </span>
                     </td>
 
@@ -707,7 +724,7 @@ export function CustomersScreen(): React.ReactElement {
       >
         <form onSubmit={handleSaveCustomer} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               اسم العميل * :
             </label>
             <input
@@ -723,7 +740,7 @@ export function CustomersScreen(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               رقم الهاتف:
             </label>
             <input
@@ -736,9 +753,9 @@ export function CustomersScreen(): React.ReactElement {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
                 الحد الائتماني (ج.م):
               </label>
               <input
@@ -752,7 +769,7 @@ export function CustomersScreen(): React.ReactElement {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
                 رصيد مدين افتتاحي (ج.م):
               </label>
               <input
@@ -767,7 +784,7 @@ export function CustomersScreen(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               ملاحظات أو عنوان العميل:
             </label>
             <textarea
@@ -812,7 +829,7 @@ export function CustomersScreen(): React.ReactElement {
       >
         <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               اسم العميل * :
             </label>
             <input
@@ -826,7 +843,7 @@ export function CustomersScreen(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               رقم الهاتف:
             </label>
             <input
@@ -839,7 +856,7 @@ export function CustomersScreen(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               الحد الائتماني الأقصى (ج.م):
             </label>
             <input
@@ -853,7 +870,7 @@ export function CustomersScreen(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               ملاحظات:
             </label>
             <textarea
@@ -900,8 +917,8 @@ export function CustomersScreen(): React.ReactElement {
           {selectedCustomer && (
             <div
               style={{
-                backgroundColor: '#161B22',
-                border: '1px solid #262E3D',
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-light)',
                 borderRadius: 12,
                 padding: '12px 16px',
                 display: 'flex',
@@ -910,12 +927,12 @@ export function CustomersScreen(): React.ReactElement {
               }}
             >
               <div>
-                <div style={{ fontSize: 12, color: '#94A3B8' }}>العميل المسدد:</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: '#F8FAFC' }}>{selectedCustomer.name}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>العميل المسدد:</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>{selectedCustomer.name}</div>
               </div>
 
               <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: 12, color: '#94A3B8' }}>المديونية الحالية:</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>المديونية الحالية:</div>
                 <div style={{ fontSize: 16, fontWeight: 800, color: '#EF4444' }}>
                   {formatMoney(selectedCustomer.balance)}
                 </div>
@@ -924,7 +941,7 @@ export function CustomersScreen(): React.ReactElement {
           )}
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               المبلغ المحصل (ج.م) * :
             </label>
             <input
@@ -939,19 +956,19 @@ export function CustomersScreen(): React.ReactElement {
                 height: 46,
                 fontSize: 20,
                 fontWeight: 800,
-                color: '#FFB800',
-                backgroundColor: '#0B0E14',
-                border: '1px solid #262E3D',
+                color: 'var(--color-primary)',
+                backgroundColor: 'var(--bg-app)',
+                border: '1px solid var(--border-light)',
               }}
               autoFocus
             />
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               طريقة الاستلام (توريد للخزنة):
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <button
                 type="button"
                 onClick={() => setPaymentData({ ...paymentData, paymentMethod: 'cash' })}
@@ -962,9 +979,9 @@ export function CustomersScreen(): React.ReactElement {
                   gap: 8,
                   padding: '10px 14px',
                   borderRadius: 10,
-                  border: paymentData.paymentMethod === 'cash' ? '2px solid #FFB800' : '1px solid #262E3D',
-                  backgroundColor: paymentData.paymentMethod === 'cash' ? 'rgba(255, 184, 0, 0.15)' : '#0B0E14',
-                  color: paymentData.paymentMethod === 'cash' ? '#FFB800' : '#E2E8F0',
+                  border: paymentData.paymentMethod === 'cash' ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+                  backgroundColor: paymentData.paymentMethod === 'cash' ? 'var(--color-primary-light)' : 'var(--bg-app)',
+                  color: paymentData.paymentMethod === 'cash' ? 'var(--color-primary)' : 'var(--text-secondary)',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
@@ -983,9 +1000,9 @@ export function CustomersScreen(): React.ReactElement {
                   gap: 8,
                   padding: '10px 14px',
                   borderRadius: 10,
-                  border: paymentData.paymentMethod === 'card' ? '2px solid #FFB800' : '1px solid #262E3D',
-                  backgroundColor: paymentData.paymentMethod === 'card' ? 'rgba(255, 184, 0, 0.15)' : '#0B0E14',
-                  color: paymentData.paymentMethod === 'card' ? '#FFB800' : '#E2E8F0',
+                  border: paymentData.paymentMethod === 'card' ? '2px solid var(--color-primary)' : '1px solid var(--border-light)',
+                  backgroundColor: paymentData.paymentMethod === 'card' ? 'var(--color-primary-light)' : 'var(--bg-app)',
+                  color: paymentData.paymentMethod === 'card' ? 'var(--color-primary)' : 'var(--text-secondary)',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
@@ -997,7 +1014,7 @@ export function CustomersScreen(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: '#F8FAFC' }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 6, color: 'var(--text-main)' }}>
               بيان / ملاحظات سند القبض:
             </label>
             <input
@@ -1042,47 +1059,48 @@ export function CustomersScreen(): React.ReactElement {
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {isStatementLoading ? (
-            <div style={{ padding: 40, textAlign: 'center', color: '#94A3B8' }}>
+            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
               جاري تجهيز كشف الحساب وحساب الأرصدة...
             </div>
           ) : statementData ? (
             <>
               {/* بطاقة ملخص كشف الحساب */}
               <div
+                className="resp-grid-4"
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(4, 1fr)',
                   gap: 10,
-                  backgroundColor: '#161B22',
+                  backgroundColor: 'var(--bg-surface)',
                   padding: 14,
                   borderRadius: 12,
-                  border: '1px solid #262E3D',
+                  border: '1px solid var(--border-light)',
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>إجمالي فواتير الآجل</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>إجمالي فواتير الآجل</div>
                   <div style={{ fontSize: 15, fontWeight: 700, color: '#EF4444', marginTop: 2 }}>
                     {formatMoney(statementData.total_credit_sales)}
                   </div>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>إجمالي المسددات</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>إجمالي المسددات</div>
                   <div style={{ fontSize: 15, fontWeight: 700, color: '#10B981', marginTop: 2 }}>
                     {formatMoney(statementData.total_payments)}
                   </div>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>المرتجعات المقيدة</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>المرتجعات المقيدة</div>
                   <div style={{ fontSize: 15, fontWeight: 700, color: '#3B82F6', marginTop: 2 }}>
                     {formatMoney(statementData.total_returns)}
                   </div>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 11, color: '#94A3B8' }}>صافي الرصيد المستحق</div>
-                  <div style={{ fontSize: 16, fontWeight: 800, color: '#FFB800', marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>صافي الرصيد المستحق</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--color-primary)', marginTop: 2 }}>
                     {formatMoney(statementData.current_balance)}
                   </div>
                 </div>
@@ -1090,27 +1108,29 @@ export function CustomersScreen(): React.ReactElement {
 
               {/* جدول حركات كشف الحساب */}
               <div
+                className="resp-table-scroll"
                 style={{
                   maxHeight: 340,
                   overflowY: 'auto',
+                  overflowX: 'auto',
                   borderRadius: 10,
-                  border: '1px solid #262E3D',
+                  border: '1px solid var(--border-light)',
                 }}
               >
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
-                  <thead style={{ position: 'sticky', top: 0, backgroundColor: '#0B0E14', zIndex: 1 }}>
-                    <tr style={{ borderBottom: '1px solid #262E3D' }}>
-                      <th style={{ padding: '10px 14px', color: '#94A3B8' }}>التاريخ والوقت</th>
-                      <th style={{ padding: '10px 14px', color: '#94A3B8' }}>البيان / العملية</th>
+                  <thead style={{ position: 'sticky', top: 0, backgroundColor: 'var(--bg-app)', zIndex: 1 }}>
+                    <tr style={{ borderBottom: '1px solid var(--border-light)' }}>
+                      <th style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>التاريخ والوقت</th>
+                      <th style={{ padding: '10px 14px', color: 'var(--text-muted)' }}>البيان / العملية</th>
                       <th style={{ padding: '10px 14px', color: '#EF4444' }}>مدين (+)</th>
                       <th style={{ padding: '10px 14px', color: '#10B981' }}>دائن (-)</th>
-                      <th style={{ padding: '10px 14px', color: '#FFB800' }}>الرصيد التراكمي</th>
+                      <th style={{ padding: '10px 14px', color: 'var(--color-primary)' }}>الرصيد التراكمي</th>
                     </tr>
                   </thead>
                   <tbody>
                     {statementData.entries.length === 0 ? (
                       <tr>
-                        <td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#64748B' }}>
+                        <td colSpan={5} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
                           لا توجد عمليات مسجلة في كشف حساب هذا العميل حتى الآن.
                         </td>
                       </tr>
@@ -1119,14 +1139,14 @@ export function CustomersScreen(): React.ReactElement {
                         <tr
                           key={idx}
                           style={{
-                            borderBottom: '1px solid #21262D',
-                            backgroundColor: idx % 2 === 0 ? 'transparent' : 'rgba(255, 255, 255, 0.01)',
+                            borderBottom: '1px solid var(--border-light)',
+                            backgroundColor: idx % 2 === 0 ? 'transparent' : 'var(--bg-surface-soft)',
                           }}
                         >
-                          <td style={{ padding: '8px 14px', color: '#CBD5E1' }}>
+                          <td style={{ padding: '8px 14px', color: 'var(--text-secondary)' }}>
                             {formatDateTimeArabic(entry.date)}
                           </td>
-                          <td style={{ padding: '8px 14px', color: '#F8FAFC', fontWeight: 600 }}>
+                          <td style={{ padding: '8px 14px', color: 'var(--text-main)', fontWeight: 600 }}>
                             {entry.description}
                           </td>
                           <td style={{ padding: '8px 14px', color: '#EF4444', fontWeight: 700 }}>
@@ -1135,7 +1155,7 @@ export function CustomersScreen(): React.ReactElement {
                           <td style={{ padding: '8px 14px', color: '#10B981', fontWeight: 700 }}>
                             {entry.credit > 0 ? formatMoney(entry.credit) : '---'}
                           </td>
-                          <td style={{ padding: '8px 14px', color: '#FFB800', fontWeight: 800 }}>
+                          <td style={{ padding: '8px 14px', color: 'var(--color-primary)', fontWeight: 800 }}>
                             {entry.balance_after !== undefined ? formatMoney(entry.balance_after) : '---'}
                           </td>
                         </tr>

@@ -25,6 +25,20 @@ import {
   DeviceSerialFilters,
   DeviceSerialStatus,
 } from '../shared/types/serials.types';
+import {
+  AppLanguage,
+  AppTheme,
+  CloudLoginInput,
+  GoogleAuthInput,
+  GoogleVerifyResult,
+  RegisterStoreInput,
+  SyncStatusSnapshot,
+} from '../shared/types/systemat.types';
+import {
+  AdminCreateTenantInput,
+  AdminUpdateTenantInput,
+  SuperAdminLoginInput,
+} from '../shared/types/admin.types';
 
 // قائمة القنوات المسموح بها في المعالج المساعد invoke/send
 const ALLOWED_IPC_CHANNELS = new Set<string>(Object.values(IPC_CHANNELS));
@@ -134,8 +148,8 @@ const electronAPI = {
   // ==========================================
   // Sales & POS
   // ==========================================
-  createSale: (saleData: unknown, userId?: number, shiftId?: number) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SALES_CREATE, saleData, userId, shiftId),
+  createSale: (saleData: unknown, userId?: number, shiftId?: number, overrideToken?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SALES_CREATE, saleData, userId, shiftId, overrideToken),
   getSaleById: (id: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.SALES_GET_BY_ID, id),
   getSale: (id: number) =>
@@ -271,18 +285,18 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.CUSTOMERS_LIST, filters),
   getCustomer: (id: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.CUSTOMERS_GET, id),
-  createCustomer: (params: { data: CreateCustomerInput; userId: number }) =>
+  createCustomer: (params: { data: CreateCustomerInput; userId?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.CUSTOMERS_CREATE, params),
-  updateCustomer: (params: { id: number; data: UpdateCustomerInput; userId: number }) =>
+  updateCustomer: (params: { id: number; data: UpdateCustomerInput; userId?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.CUSTOMERS_UPDATE, params),
-  archiveCustomer: (params: { id: number; userId: number }) =>
+  archiveCustomer: (params: { id: number; userId?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.CUSTOMERS_ARCHIVE, params),
   payCustomer: (params: {
     customerId: number;
     amount: number;
     paymentMethod: string;
     note?: string | null;
-    userId: number;
+    userId?: number;
     shiftId?: number | null;
   }) => ipcRenderer.invoke(IPC_CHANNELS.CUSTOMERS_PAY, params),
   getCustomerStatement: (params: { customerId: number; dateRange?: { from?: string; to?: string } }) =>
@@ -360,12 +374,12 @@ const electronAPI = {
   // ==========================================
   getSettings: () =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_GET_ALL),
-  updateSettings: (updates: { key: string; value: string }[], userId?: number) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, updates, userId),
+  updateSettings: (updates: { key: string; value: string }[], userId?: number, overrideToken?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, updates, userId, overrideToken),
   createBackup: (destPath?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.BACKUP_CREATE, destPath),
-  restoreBackup: (backupFilePath: string, ownerPassword?: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.BACKUP_RESTORE, { backupFilePath, ownerPassword }),
+  restoreBackup: (backupFilePath: string, ownerPassword?: string, ownerPin?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BACKUP_RESTORE, { backupFilePath, ownerPassword, ownerPin }),
   listBackups: (backupDir?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.BACKUP_LIST, backupDir),
   exportToUsb: (targetPath: string) =>
@@ -393,7 +407,11 @@ const electronAPI = {
   // System & Screen Lock
   // ==========================================
   lockScreen: () => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_LOCK),
-  unlockScreen: () => ipcRenderer.invoke(IPC_CHANNELS.SYSTEM_UNLOCK),
+  unlockScreen: (payload?: string | { pin?: string; password?: string; userId?: number }, userId?: number) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.SYSTEM_UNLOCK,
+      typeof payload === 'string' ? { pin: payload, userId } : payload || { userId }
+    ),
   reportActivity: () => ipcRenderer.send(IPC_CHANNELS.SYSTEM_ACTIVITY),
   onLockStateChanged: (callback: (state: { isLocked: boolean }) => void) => {
     const handler = (_event: unknown, data: { isLocked: boolean }) => callback(data);
@@ -422,6 +440,8 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.REPAIRS_ADD_PART, params),
   removeRepairPart: (params: { partId: number; userId: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.REPAIRS_REMOVE_PART, params),
+  printRepairReceipt: (repairOrId: any) =>
+    ipcRenderer.invoke(IPC_CHANNELS.REPAIRS_PRINT_RECEIPT, repairOrId),
 
   // ==========================================
   // Device Serials & IMEI Tracking
@@ -434,6 +454,20 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.SERIALS_CREATE, params),
   updateSerialStatus: (params: { id: number; status: DeviceSerialStatus; saleItemId?: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.SERIALS_UPDATE_STATUS, params),
+
+  // ==========================================
+  // Electronic Wallets & Used Phones KYC
+  // ==========================================
+  listWalletTransactions: (filters?: any) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WALLETS_LIST, filters),
+  createWalletTransaction: (input: any) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WALLETS_CREATE, input),
+  getWalletsSummary: (shiftId?: number) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WALLETS_SUMMARY, shiftId),
+  listUsedPhonePurchases: (filters?: any) =>
+    ipcRenderer.invoke(IPC_CHANNELS.USED_PHONES_LIST, filters),
+  createUsedPhonePurchase: (input: any) =>
+    ipcRenderer.invoke(IPC_CHANNELS.USED_PHONES_CREATE, input),
 
   // ==========================================
   // Cloud & Supabase Integration (Optional)
@@ -450,6 +484,100 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.CLOUD_RESTORE, backupId),
   cloudSetAutoBackup: (enabled: boolean, intervalHours?: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.CLOUD_SET_AUTO_BACKUP, { enabled, intervalHours }),
+
+  // ==========================================
+  // Systemat Unified Tenant Auth & Bidirectional Sync
+  // ==========================================
+  getTenantProfile: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_GET_PROFILE),
+  registerStore: (input: RegisterStoreInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_REGISTER, input),
+  cloudLoginStore: (input: CloudLoginInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_CLOUD_LOGIN, input),
+  verifyGoogleAccount: (): Promise<GoogleVerifyResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_GOOGLE_VERIFY),
+  googleAuthStore: (input: GoogleAuthInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_GOOGLE_AUTH, input),
+  cancelGoogleAuth: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_GOOGLE_CANCEL),
+  refreshTenantProfile: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_REFRESH_PROFILE),
+  updateTenantPreferences: (prefs: { language?: AppLanguage; theme?: AppTheme }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_UPDATE_PREFERENCES, prefs),
+  signOutCloudStore: (options?: { unlinkLocalStore?: boolean; forceUnlink?: boolean }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_SIGN_OUT_CLOUD, options),
+  unlinkStore: (options?: { forceUnlink?: boolean; pin?: string; password?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_UNLINK_STORE, options),
+  getSyncStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_GET_STATUS),
+  syncNow: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_NOW),
+  syncFullPull: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_FULL_PULL),
+  onSyncStatusChanged: (callback: (status: SyncStatusSnapshot) => void) => {
+    const handler = (_event: unknown, data: SyncStatusSnapshot) => callback(data);
+    ipcRenderer.on('sync:status-changed', handler);
+    return () => {
+      ipcRenderer.removeListener('sync:status-changed', handler);
+    };
+  },
+
+  // ==========================================
+  // Embedded Super-Admin Portal (TypeScript + .env)
+  // ==========================================
+  adminGetEnvInfo: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_GET_ENV_INFO),
+  adminGetSession: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_GET_SESSION),
+  adminLogin: (input: SuperAdminLoginInput) => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOGIN, input),
+  adminLogout: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOGOUT),
+  adminGetOverview: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_GET_OVERVIEW),
+  adminCreateTenant: (input: AdminCreateTenantInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_CREATE_TENANT, input),
+  adminUpdateTenant: (id: string, patch: AdminUpdateTenantInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_UPDATE_TENANT, { id, patch }),
+  adminRegenerateLicense: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_REGEN_LICENSE, id),
+  adminDeleteTenant: (id: string, hard?: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_DELETE_TENANT, { id, hard }),
+  adminRestoreTenant: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_RESTORE_TENANT, id),
+  adminApproveAllPending: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_APPROVE_ALL_PENDING),
+  adminInspectTenant: (tenantId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_INSPECT_TENANT, tenantId),
+  adminToggleDevice: (deviceId: string, isActive: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_TOGGLE_DEVICE, { deviceId, isActive }),
+  adminUnbindDevices: (tenantId: string, deviceId?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_UNBIND_DEVICES, { tenantId, deviceId }),
+  adminDeleteCloudBackup: (backupId: string, storagePath?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_DELETE_CLOUD_BACKUP, { backupId, storagePath }),
+  adminListAuthUsers: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LIST_AUTH_USERS),
+  adminCreateAuthUser: (input: { email: string; password: string; fullName?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_CREATE_AUTH_USER, input),
+  adminResetAuthPassword: (authUserId: string, newPassword: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_RESET_AUTH_PASSWORD, { authUserId, newPassword }),
+  adminToggleAuthBan: (authUserId: string, ban: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_TOGGLE_AUTH_BAN, { authUserId, ban }),
+  adminDeleteAuthUser: (authUserId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_DELETE_AUTH_USER, authUserId),
+  adminAddAdminUser: (email: string, role: 'super_admin' | 'support') =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_ADD_ADMIN_USER, { email, role }),
+  adminRemoveAdminUser: (email: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_REMOVE_ADMIN_USER, email),
+  adminUpsertPlatformSettings: (entries: Array<{ key: string; value: unknown }>) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_UPSERT_PLATFORM_SETTINGS, entries),
+  adminDeletePlatformSetting: (key: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_DELETE_PLATFORM_SETTING, key),
+  adminGetLocalOverview: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOCAL_OVERVIEW),
+  adminUpdateLocalSetting: (key: string, value: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOCAL_UPDATE_SETTING, { key, value }),
+  adminUpdateLocalUser: (payload: {
+    userId: number;
+    password?: string;
+    pin?: string;
+    is_active?: boolean;
+    unlock?: boolean;
+  }) => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOCAL_UPDATE_USER, payload),
+  adminRunLocalMaintenance: (action: 'backup' | 'integrity' | 'sync_now' | 'sync_full_pull') =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOCAL_MAINTENANCE, action),
+  adminSwitchLocalDb: (tenantId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOCAL_SWITCH_DB, tenantId),
 
   // ==========================================
   // Generic Whitelisted IPC Bridge

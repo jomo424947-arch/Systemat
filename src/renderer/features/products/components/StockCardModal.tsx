@@ -80,7 +80,7 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
       icon={<GlassIcon icon={Package} size="sm" variant="primary" />}
       width={760}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, direction: 'rtl' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* ملخص المنتج */}
         <div
           style={{
@@ -88,31 +88,31 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
             gridTemplateColumns: 'repeat(4, 1fr)',
             gap: 10,
             padding: '12px 16px',
-            backgroundColor: '#1C222D',
+            backgroundColor: 'var(--bg-surface-soft)',
             borderRadius: 10,
-            border: '1px solid #262E3D',
+            border: '1px solid var(--border-light)',
           }}
         >
           <div>
-            <div style={{ fontSize: 11, color: '#94A3B8' }}>القسم والماركة</div>
-            <div style={{ fontWeight: 700, fontSize: 13, marginTop: 2, color: '#F8FAFC' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>القسم والماركة</div>
+            <div style={{ fontWeight: 700, fontSize: 13, marginTop: 2, color: 'var(--text-main)' }}>
               {product.category} - {product.brand}
             </div>
           </div>
           <div>
-            <div style={{ fontSize: 11, color: '#94A3B8' }}>الباركود الأساسي</div>
-            <div style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 13, marginTop: 2, color: '#F8FAFC' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>الباركود الأساسي</div>
+            <div style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 13, marginTop: 2, color: 'var(--text-main)' }}>
               {product.primaryBarcode || '---'}
             </div>
           </div>
           <div>
-            <div style={{ fontSize: 11, color: '#94A3B8' }}>سعر البيع الحالي</div>
-            <div style={{ fontWeight: 800, fontSize: 14, color: '#FFB800', marginTop: 2 }}>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>سعر البيع الحالي</div>
+            <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--color-primary)', marginTop: 2 }}>
               {formatMoney(product.price || 0)}
             </div>
           </div>
           <div>
-            <div style={{ fontSize: 11, color: '#94A3B8' }}>الرصيد المتبقي</div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>الرصيد المتبقي</div>
             <div style={{ fontWeight: 800, fontSize: 14, color: product.totalStock > 0 ? '#10B981' : '#EF4444', marginTop: 2 }}>
               {product.totalStock} {product.unit}
             </div>
@@ -120,7 +120,7 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
         </div>
 
         {/* أزرار التبويبات */}
-        <div style={{ display: 'flex', gap: 8, borderBottom: '1.5px solid #262E3D', paddingBottom: 6 }}>
+        <div style={{ display: 'flex', gap: 8, borderBottom: '1.5px solid var(--border-light)', paddingBottom: 6 }}>
           <button
             type="button"
             onClick={() => setActiveTab('movements')}
@@ -128,15 +128,15 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
               padding: '8px 16px',
               borderRadius: 8,
               border: 'none',
-              backgroundColor: activeTab === 'movements' ? '#FFB800' : 'transparent',
-              color: activeTab === 'movements' ? '#0B0E14' : '#94A3B8',
+              backgroundColor: activeTab === 'movements' ? 'var(--color-primary)' : 'transparent',
+              color: activeTab === 'movements' ? 'var(--bg-app)' : 'var(--text-muted)',
               fontWeight: 800,
               fontSize: 13,
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              boxShadow: activeTab === 'movements' ? '0 2px 8px rgba(255, 184, 0, 0.3)' : 'none',
+              boxShadow: activeTab === 'movements' ? '0 2px 8px var(--border-accent)' : 'none',
               transition: 'all 0.2s ease',
             }}
           >
@@ -151,15 +151,15 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
               padding: '8px 16px',
               borderRadius: 8,
               border: 'none',
-              backgroundColor: activeTab === 'priceHistory' ? '#FFB800' : 'transparent',
-              color: activeTab === 'priceHistory' ? '#0B0E14' : '#94A3B8',
+              backgroundColor: activeTab === 'priceHistory' ? 'var(--color-primary)' : 'transparent',
+              color: activeTab === 'priceHistory' ? 'var(--bg-app)' : 'var(--text-muted)',
               fontWeight: 800,
               fontSize: 13,
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              boxShadow: activeTab === 'priceHistory' ? '0 2px 8px rgba(255, 184, 0, 0.3)' : 'none',
+              boxShadow: activeTab === 'priceHistory' ? '0 2px 8px var(--border-accent)' : 'none',
               transition: 'all 0.2s ease',
             }}
           >
@@ -182,7 +182,7 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: 12 }}>
                 <thead>
-                  <tr style={{ background: '#1C222D', borderBottom: '1px solid #262E3D', color: '#94A3B8' }}>
+                  <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '8px 10px' }}>التاريخ والوقت</th>
                     <th style={{ padding: '8px 10px' }}>نوع الحركة</th>
                     <th style={{ padding: '8px 10px', textAlign: 'center' }}>الكمية</th>
@@ -195,8 +195,8 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
                     const badge = getMovementLabel(m.type);
                     const isPositive = m.qty > 0;
                     return (
-                      <tr key={m.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                        <td style={{ padding: '8px 10px', color: '#94A3B8' }}>
+                      <tr key={m.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                        <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>
                           {m.created_at?.slice(0, 16).replace('T', ' ')}
                         </td>
                         <td style={{ padding: '8px 10px' }}>
@@ -219,16 +219,16 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
                           </span>
                         </td>
                         <td style={{ padding: '8px 10px' }}>
-                          <div style={{ fontFamily: 'monospace', fontWeight: 600, color: '#F8FAFC' }}>{m.batch_no || '---'}</div>
+                          <div style={{ fontFamily: 'monospace', fontWeight: 600, color: 'var(--text-main)' }}>{m.batch_no || '---'}</div>
                           {m.expiry_date && (
-                            <div style={{ fontSize: 10, color: '#94A3B8' }}>
+                            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                               صلاحية: {m.expiry_date}
                             </div>
                           )}
                         </td>
-                        <td style={{ padding: '8px 10px', color: '#F8FAFC' }}>
+                        <td style={{ padding: '8px 10px', color: 'var(--text-main)' }}>
                           <div>{m.user_name || 'النظام'}</div>
-                          {m.note && <div style={{ fontSize: 10, color: '#94A3B8' }}>{m.note}</div>}
+                          {m.note && <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{m.note}</div>}
                         </td>
                       </tr>
                     );
@@ -243,7 +243,7 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: 12 }}>
               <thead>
-                <tr style={{ background: '#1C222D', borderBottom: '1px solid #262E3D', color: '#94A3B8' }}>
+                <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-muted)' }}>
                   <th style={{ padding: '8px 10px' }}>التاريخ والوقت</th>
                   <th style={{ padding: '8px 10px' }}>السعر السابق</th>
                   <th style={{ padding: '8px 10px' }}>السعر الجديد</th>
@@ -256,14 +256,14 @@ export function StockCardModal({ isOpen, onClose, product }: StockCardModalProps
                   const diff = ph.new_price - ph.old_price;
                   const isUp = diff > 0;
                   return (
-                    <tr key={ph.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                      <td style={{ padding: '8px 10px', color: '#94A3B8' }}>
+                    <tr key={ph.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>
                         {ph.created_at?.slice(0, 16).replace('T', ' ')}
                       </td>
-                      <td style={{ padding: '8px 10px', color: '#94A3B8' }}>
+                      <td style={{ padding: '8px 10px', color: 'var(--text-muted)' }}>
                         {formatMoney(ph.old_price)}
                       </td>
-                      <td style={{ padding: '8px 10px', fontWeight: 700, color: '#FFB800' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--color-primary)' }}>
                         {formatMoney(ph.new_price)}
                       </td>
                       <td style={{ padding: '8px 10px' }}>

@@ -1,22 +1,99 @@
-import React, { useRef } from 'react';
-import { Printer, X, Wrench, ShieldCheck, Phone, Smartphone, AlertCircle, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Printer, X, Wrench, CheckCircle2, FileText } from 'lucide-react';
 import { Button } from '../../../components/common/Button';
 import { formatMoney } from '../../../../shared/utils/money';
 import { RepairOrder } from '../../../../shared/types/repairs.types';
 import { formatDateArabic, formatTimeArabic } from '../../../lib/formatters';
-import logoImg from '../../../assets/logo.png';
+import { useSystemat } from '../../../lib/SystematContext';
+import { useToast } from '../../../components/common/ToastContext';
+import { sounds } from '../../../lib/sounds';
 
 interface RepairReceiptModalProps {
   order: RepairOrder;
   onClose: () => void;
 }
 
+const DEFAULT_REPAIR_TERMS = [
+  'المحل غير مسؤول عن الجهاز بعد مرور 30 يوماً من إبلاغ العميل بالجاهزية.',
+  'يجب إبراز هذا الإيصال أو إثبات الشخصية عند استلام الجهاز.',
+  'الضمان يسري على القطع المستبدلة فقط ولا يشمل سوء الاستخدام أو الكسر أو التعرض للسوائل.',
+];
+
 export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps): React.ReactElement {
+  const { tenant } = useSystemat();
+  const { success: toastSuccess, error: toastError } = useToast();
   const printRef = useRef<HTMLDivElement>(null);
+  const [isThermalPrinting, setIsThermalPrinting] = useState(false);
+
+  const [storeMeta, setStoreMeta] = useState({
+    storeName: tenant?.store_name || 'مركز الصيانة',
+    storeLogo: tenant?.store_logo || '',
+    showLogo: true,
+    storePhone: tenant?.store_phone || '',
+    storeAddress: tenant?.store_address || '',
+    header: 'مركز الصيانة المعتمد',
+    terms: DEFAULT_REPAIR_TERMS,
+  });
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const electron = (window as any).electron;
+        if (electron?.getSettings) {
+          const res = await electron.getSettings();
+          const map = res?.data ?? (res?.success === undefined ? res : null);
+          if (map && typeof map === 'object') {
+            const customTerms = typeof map.repair_terms === 'string' && map.repair_terms.trim()
+              ? map.repair_terms.split(/\r?\n/).map((s: string) => s.trim()).filter(Boolean)
+              : DEFAULT_REPAIR_TERMS;
+            setStoreMeta({
+              storeName: map.store_name || tenant?.store_name || 'مركز الصيانة',
+              storeLogo: map.store_logo || tenant?.store_logo || '',
+              showLogo: map.receipt_show_logo !== '0' && map.receipt_show_logo !== 'false',
+              storePhone: map.store_phone || map.store_whatsapp || tenant?.store_phone || '',
+              storeAddress: map.store_address || tenant?.store_address || '',
+              header: map.repair_receipt_header || 'مركز الصيانة المعتمد',
+              terms: customTerms,
+            });
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+    loadSettings();
+  }, [tenant]);
 
   const isDelivered = order.status === 'delivered';
 
-  const handlePrint = () => {
+  const handleThermalPrint = async () => {
+    if (isThermalPrinting) return;
+    setIsThermalPrinting(true);
+    try {
+      sounds.playClick();
+      const electron = (window as any).electron;
+      if (electron?.printRepairReceipt) {
+        const res = await electron.printRepairReceipt(order.id);
+        if (res?.success) {
+          sounds.playSaleSuccess();
+          toastSuccess(`تم إرسال إيصال الصيانة ${order.repairCode} للطابعة الحرارية`);
+          return;
+        }
+        sounds.playError();
+        toastError(res?.error || 'تعذر الطباعة الحرارية، جرب طباعة A4/PDF');
+        return;
+      }
+      window.print();
+    } catch (err: any) {
+      sounds.playError();
+      toastError(err?.message || 'فشل إرسال الإيصال للطابعة');
+    } finally {
+      setIsThermalPrinting(false);
+    }
+  };
+
+  const handleSystemPrint = () => {
+    sounds.playClick();
     window.print();
   };
 
@@ -48,16 +125,16 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
     >
       <div
         style={{
-          backgroundColor: '#161B22',
-          border: `1px solid ${isDelivered ? '#34D399' : '#FFB800'}`,
+          backgroundColor: 'var(--bg-surface)',
+          border: `1px solid ${isDelivered ? '#34D399' : 'var(--color-primary)'}`,
           borderRadius: 16,
           width: '100%',
-          maxWidth: 460,
+          maxWidth: 480,
           maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.8)',
-          color: '#F0F6FC',
+          color: 'var(--text-main)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -65,29 +142,33 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
         <div
           style={{
             padding: '14px 18px',
-            borderBottom: '1px solid #262E3D',
+            borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {isDelivered ? <CheckCircle2 size={18} color="#34D399" /> : <Wrench size={18} color="#FFB800" />}
-            <span style={{ fontWeight: 700, fontSize: 15, color: isDelivered ? '#34D399' : '#FFB800' }}>
+            {isDelivered ? <CheckCircle2 size={18} color="#34D399" /> : <Wrench size={18} color="var(--color-primary)" />}
+            <span style={{ fontWeight: 700, fontSize: 15, color: isDelivered ? '#34D399' : 'var(--color-primary)' }}>
               {isDelivered ? `فاتورة تسليم وضمان: ${order.repairCode}` : `إيصال استلام صيانة: ${order.repairCode}`}
             </span>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Button variant="primary" size="sm" onClick={handlePrint}>
-              <Printer size={15} style={{ marginLeft: 4 }} />
-              طباعة
+            <Button variant="primary" size="sm" onClick={handleThermalPrint} isLoading={isThermalPrinting}>
+              <Printer size={15} />
+              <span>حراري</span>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleSystemPrint}>
+              <FileText size={15} />
+              <span>PDF / A4</span>
             </Button>
             <button
               onClick={onClose}
               style={{
                 background: 'none',
                 border: 'none',
-                color: '#94A3B8',
+                color: 'var(--text-muted)',
                 cursor: 'pointer',
                 padding: 4,
               }}
@@ -108,20 +189,26 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
               padding: '24px 20px',
               borderRadius: 8,
               fontSize: 12,
-              fontFamily: "'Courier New', Courier, monospace, Tahoma",
-              lineHeight: 1.5,
+              fontFamily: "Tahoma, 'Segoe UI', Arial, sans-serif",
+              lineHeight: 1.55,
               direction: 'rtl',
             }}
           >
             {/* ترويسة الإيصال */}
             <div style={{ textAlign: 'center', borderBottom: '1px dashed #666', paddingBottom: 12 }}>
-              <img
-                src={logoImg}
-                alt="Mobix Logo"
-                style={{ width: 64, height: 64, objectFit: 'contain', margin: '0 auto 6px' }}
-              />
-              <div style={{ fontSize: 16, fontWeight: 900, letterSpacing: 0.5 }}>موبيكس - Mobix</div>
-              <div style={{ fontSize: 11, color: '#333' }}>شريكك الذكي لإدارة محلات الموبايلات</div>
+              {storeMeta.showLogo && storeMeta.storeLogo && (
+                <img
+                  src={storeMeta.storeLogo}
+                  alt={storeMeta.storeName}
+                  style={{ width: 58, height: 58, objectFit: 'contain', margin: '0 auto 6px', borderRadius: 8 }}
+                />
+              )}
+              <div style={{ fontSize: 17, fontWeight: 900, letterSpacing: 0.3 }}>{storeMeta.storeName}</div>
+              {storeMeta.header && <div style={{ fontSize: 11, color: '#333' }}>{storeMeta.header}</div>}
+              {storeMeta.storeAddress && <div style={{ fontSize: 10.5, color: '#555' }}>{storeMeta.storeAddress}</div>}
+              {storeMeta.storePhone && (
+                <div style={{ fontSize: 11, color: '#333', direction: 'ltr' }}>هاتف: {storeMeta.storePhone}</div>
+              )}
               <div
                 style={{
                   fontSize: 12,
@@ -164,7 +251,7 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span>المستلم / الفني:</span>
-                <span>{order.technicianName || order.userName || 'موبيكس'}</span>
+                <span>{order.technicianName || order.userName || storeMeta.storeName}</span>
               </div>
             </div>
 
@@ -198,7 +285,7 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
               )}
             </div>
 
-            {/* الحسابات المالية والفواتير المرتبطة */}
+            {/* الحسابات المالية */}
             <div style={{ borderBottom: '1px dashed #666', padding: '10px 0' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                 <span>إجمالي تكلفة الصيانة:</span>
@@ -257,33 +344,37 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
             <div style={{ paddingTop: 10, fontSize: 10, color: '#444' }}>
               <div style={{ fontWeight: 800, marginBottom: 4 }}>شروط الاستلام والضمان:</div>
               <ol style={{ paddingRight: 16, margin: 0 }}>
-                <li>المحل غير مسؤول عن الجهاز بعد مرور 30 يوماً من إبلاغ العميل بالجاهزية.</li>
-                <li>يجب إبراز هذا الإيصال أو إثبات الشخصية عند استلام الجهاز.</li>
-                <li>الضمان يسري على القطع المستبدلة فقط ولا يشمل سوء الاستخدام أو الكسر أو التعرض للماء.</li>
+                {storeMeta.terms.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
               </ol>
               <div style={{ textAlign: 'center', marginTop: 12, fontWeight: 700, fontSize: 11 }}>
-                شكراً لثقتكم في موبيكس - خدماتك في أمان تام!
+                شكراً لثقتكم في {storeMeta.storeName}
               </div>
             </div>
           </div>
         </div>
 
-        {/* زر سفلي للإغلاق */}
+        {/* زر سفلي للإغلاق والطباعة */}
         <div
           style={{
             padding: '12px 18px',
-            borderTop: '1px solid #262E3D',
+            borderTop: '1px solid var(--border-light)',
             display: 'flex',
             justifyContent: 'flex-end',
             gap: 10,
           }}
         >
-          <Button variant="outline" size="sm" onClick={onClose}>
+          <Button variant="secondary" size="sm" onClick={onClose}>
             إغلاق
           </Button>
-          <Button variant="primary" size="sm" onClick={handlePrint}>
-            <Printer size={15} style={{ marginLeft: 4 }} />
-            طباعة الإيصال
+          <Button variant="secondary" size="sm" onClick={handleSystemPrint}>
+            <FileText size={15} />
+            <span>طباعة A4 / PDF</span>
+          </Button>
+          <Button variant="primary" size="sm" onClick={handleThermalPrint} isLoading={isThermalPrinting}>
+            <Printer size={15} />
+            <span>طباعة حرارية</span>
           </Button>
         </div>
       </div>

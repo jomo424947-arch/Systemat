@@ -1,9 +1,29 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron';
 import renderer from 'vite-plugin-electron-renderer';
 import path from 'path';
 import fs from 'fs';
+import { superAdminViteBridgePlugin } from './scripts/admin-vite-bridge';
+
+function resolvePublicCloudEnv(rootDir: string) {
+  const raw = loadEnv('production', rootDir, '');
+  const url = (
+    raw.VITE_SUPABASE_URL ||
+    raw.SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    'https://juhhqychhdhxonmvkvpt.supabase.co'
+  ).trim();
+  const anonKey = (
+    raw.VITE_SUPABASE_ANON_KEY ||
+    raw.SUPABASE_PUBLISHABLE_KEY ||
+    raw.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    'sb_publishable_t1HPhjfv2bE90mV4VTedVw_XGuoM0qk'
+  ).trim();
+  return { url, anonKey };
+}
 
 /**
  * بلجن مخصص لنسخ ملفات الـ SQL migrations إلى مجلد الـ build
@@ -34,8 +54,13 @@ function copyMigrationsPlugin(): Plugin {
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  base: './',
+  define: {
+    __SYSTEMAT_PUBLIC_CLOUD__: JSON.stringify(resolvePublicCloudEnv(__dirname)),
+  },
   plugins: [
     react(),
+    superAdminViteBridgePlugin(__dirname),
     electron([
       {
         // Main process entry point

@@ -139,6 +139,18 @@ export function runMigrations(
     };
   }
 
+  // أخذ نسخة احتياطية تلقائية قبل تطبيق أي ترحيل جديد على قاعدة بيانات فعلية
+  if (currentVersion > 0 && db.name && db.name !== ':memory:' && fs.existsSync(db.name)) {
+    try {
+      const backupPath = `${db.name}.pre-v${pendingMigrations[0].version}.bak`;
+      if (!fs.existsSync(backupPath)) {
+        fs.copyFileSync(db.name, backupPath);
+      }
+    } catch (backupErr) {
+      console.warn('[Migrator] تعذر إنشاء نسخة احتياطية استباقية قبل الترحيل:', backupErr);
+    }
+  }
+
   let appliedCount = 0;
   let newCurrentVersion = currentVersion;
 

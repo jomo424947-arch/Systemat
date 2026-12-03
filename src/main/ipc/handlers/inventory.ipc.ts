@@ -1,17 +1,19 @@
 /**
- * معالجات IPC للمخزون والصلاحية والجرد
+ * معالجات IPC للمخزون والصلاحية والجرد (محمية بصلاحيات INVENTORY_*)
  */
 
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../../shared/constants/ipc-channels';
+import { PERMISSIONS } from '../../../shared/constants/permissions';
 import { inventoryService } from '../../services/inventory.service';
-import { sessionService } from '../../services/session.service';
+import { requireAuthAndPermission } from '../security-guard';
 import { StockCountScopeType, StockMovementType } from '../../../shared/types/inventory.types';
 
 export function registerInventoryIpcHandlers(): void {
   // رصيد الصنف ودفعاته
   ipcMain.handle(IPC_CHANNELS.INVENTORY_GET_STOCK, async (_event, variantId: number) => {
     try {
+      requireAuthAndPermission();
       const data = await inventoryService.getVariantStock(variantId);
       return { success: true, data };
     } catch (err: unknown) {
@@ -22,6 +24,7 @@ export function registerInventoryIpcHandlers(): void {
   // الدفعات وشيكة الانتهاء
   ipcMain.handle(IPC_CHANNELS.INVENTORY_GET_EXPIRING, async (_event, days: number = 30) => {
     try {
+      requireAuthAndPermission();
       const data = await inventoryService.getExpiringBatches(days);
       return { success: true, data };
     } catch (err: unknown) {
@@ -43,6 +46,7 @@ export function registerInventoryIpcHandlers(): void {
       }
     ) => {
       try {
+        requireAuthAndPermission(PERMISSIONS.INVENTORY_APPROVE_ADJUSTMENT);
         const data = await inventoryService.getStockMovements(filters);
         return { success: true, data };
       } catch (err: unknown) {
@@ -51,7 +55,7 @@ export function registerInventoryIpcHandlers(): void {
     }
   );
 
-  // تسجيل حركة مخزون يدوية
+  // تسجيل حركة مخزون يدوية (اعتماد تسوية)
   ipcMain.handle(
     IPC_CHANNELS.INVENTORY_RECORD_MOVEMENT,
     async (
@@ -67,10 +71,10 @@ export function registerInventoryIpcHandlers(): void {
       }
     ) => {
       try {
-        const effectiveUserId = params.userId || sessionService.getCurrentUserId() || 1;
+        const actor = requireAuthAndPermission(PERMISSIONS.INVENTORY_APPROVE_ADJUSTMENT);
         const movementId = await inventoryService.recordMovement({
           ...params,
-          userId: effectiveUserId,
+          userId: actor.id,
         });
         return { success: true, data: { movementId } };
       } catch (err: unknown) {
@@ -82,13 +86,10 @@ export function registerInventoryIpcHandlers(): void {
   // إهلاك منتهي الصلاحية
   ipcMain.handle(
     IPC_CHANNELS.INVENTORY_MARK_EXPIRED,
-    async (
-      _event,
-      params: { batchId: number; qty: number; userId?: number; note?: string }
-    ) => {
+    async (_event, params: { batchId: number; qty: number; userId?: number; note?: string }) => {
       try {
-        const effectiveUserId = params.userId || sessionService.getCurrentUserId() || 1;
-        await inventoryService.markExpired(params.batchId, params.qty, effectiveUserId, params.note);
+        const actor = requireAuthAndPermission(PERMISSIONS.INVENTORY_APPROVE_ADJUSTMENT);
+        await inventoryService.markExpired(params.batchId, params.qty, actor.id, params.note);
         return { success: true };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -99,13 +100,10 @@ export function registerInventoryIpcHandlers(): void {
   // تسجيل تستر / عينة
   ipcMain.handle(
     IPC_CHANNELS.INVENTORY_MARK_TESTER,
-    async (
-      _event,
-      params: { batchId: number; qty: number; userId?: number; note?: string }
-    ) => {
+    async (_event, params: { batchId: number; qty: number; userId?: number; note?: string }) => {
       try {
-        const effectiveUserId = params.userId || sessionService.getCurrentUserId() || 1;
-        await inventoryService.markTester(params.batchId, params.qty, effectiveUserId, params.note);
+        const actor = requireAuthAndPermission(PERMISSIONS.INVENTORY_APPROVE_ADJUSTMENT);
+        await inventoryService.markTester(params.batchId, params.qty, actor.id, params.note);
         return { success: true };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -126,10 +124,10 @@ export function registerInventoryIpcHandlers(): void {
       }
     ) => {
       try {
-        const effectiveUserId = params.userId || sessionService.getCurrentUserId() || 1;
+        const actor = requireAuthAndPermission(PERMISSIONS.INVENTORY_COUNT_SCAN);
         const data = await inventoryService.createStockCount({
           ...params,
-          userId: effectiveUserId,
+          userId: actor.id,
         });
         return { success: true, data };
       } catch (err: unknown) {
@@ -143,6 +141,7 @@ export function registerInventoryIpcHandlers(): void {
     IPC_CHANNELS.INVENTORY_GET_COUNTS,
     async (_event, filters?: { status?: string; limit?: number }) => {
       try {
+        requireAuthAndPermission(PERMISSIONS.INVENTORY_COUNT_SCAN);
         const data = await inventoryService.getStockCounts(filters);
         return { success: true, data };
       } catch (err: unknown) {
@@ -154,6 +153,7 @@ export function registerInventoryIpcHandlers(): void {
   // جلب دورة جرد بالمعرف
   ipcMain.handle(IPC_CHANNELS.INVENTORY_GET_COUNT_BY_ID, async (_event, countId: number) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.INVENTORY_COUNT_SCAN);
       const data = await inventoryService.getStockCountById(countId);
       return { success: true, data };
     } catch (err: unknown) {
@@ -173,8 +173,8 @@ export function registerInventoryIpcHandlers(): void {
       }
     ) => {
       try {
-        const effectiveUserId = params.userId || sessionService.getCurrentUserId() || 1;
-        await inventoryService.submitCount(params.countId, params.items, effectiveUserId);
+        const actor = requireAuthAndPermission(PERMISSIONS.INVENTORY_COUNT_SCAN);
+        await inventoryService.submitCount(params.countId, params.items, actor.id);
         return { success: true };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -182,13 +182,13 @@ export function registerInventoryIpcHandlers(): void {
     }
   );
 
-  // اعتماد الجرد
+  // اعتماد الجرد وتسوية الفروقات
   ipcMain.handle(
     IPC_CHANNELS.INVENTORY_APPROVE_COUNT,
     async (_event, params: { countId: number; approverId?: number }) => {
       try {
-        const effectiveApproverId = params.approverId || sessionService.getCurrentUserId() || 1;
-        await inventoryService.approveCount(params.countId, effectiveApproverId);
+        const actor = requireAuthAndPermission(PERMISSIONS.INVENTORY_APPROVE_ADJUSTMENT);
+        await inventoryService.approveCount(params.countId, actor.id);
         return { success: true };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -201,8 +201,8 @@ export function registerInventoryIpcHandlers(): void {
     IPC_CHANNELS.INVENTORY_CANCEL_COUNT,
     async (_event, params: { countId: number; userId?: number }) => {
       try {
-        const effectiveUserId = params.userId || sessionService.getCurrentUserId() || 1;
-        await inventoryService.cancelCount(params.countId, effectiveUserId);
+        const actor = requireAuthAndPermission(PERMISSIONS.INVENTORY_APPROVE_ADJUSTMENT);
+        await inventoryService.cancelCount(params.countId, actor.id);
         return { success: true };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -213,6 +213,7 @@ export function registerInventoryIpcHandlers(): void {
   // التنبيهات الشاملة (صلاحية + نواقص + راكد)
   ipcMain.handle(IPC_CHANNELS.INVENTORY_GET_ALERTS, async () => {
     try {
+      requireAuthAndPermission();
       const data = await inventoryService.getAlerts();
       return { success: true, data };
     } catch (err: unknown) {
@@ -220,11 +221,12 @@ export function registerInventoryIpcHandlers(): void {
     }
   });
 
-  // تقييم المخزون
+  // تقييم المخزون المالي (محمي بصلاحية التكاليف واعتماد المخزون)
   ipcMain.handle(
     IPC_CHANNELS.INVENTORY_GET_VALUATION,
     async (_event, groupBy?: 'category' | 'brand') => {
       try {
+        requireAuthAndPermission(PERMISSIONS.PRODUCTS_VIEW_COST);
         const data = await inventoryService.getValuation(groupBy);
         return { success: true, data };
       } catch (err: unknown) {

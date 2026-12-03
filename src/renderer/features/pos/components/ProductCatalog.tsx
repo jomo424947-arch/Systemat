@@ -94,11 +94,13 @@ export function ProductCatalogComponent({
     return Object.entries(counts);
   }, [products]);
 
-  // تصفية المنتجات حسب التصنيف وعبارة البحث (مع دعم الباركود والـ SKU وتطبيع الحروف)
+  // تصفية المنتجات حسب التصنيف وعبارة البحث (مع دعم الاسم الإنجليزي والمادة الفعالة والحيوان المستهدف والباركود والـ SKU)
   const filteredProducts = useMemo(() => {
     const qNorm = normalizeArabic(searchQuery.trim());
+    const qLower = searchQuery.trim().toLowerCase();
     return products.filter((p) => {
       const name = p.name_ar || p.name || '';
+      const nameEn = p.name_en || '';
       const brand = p.brand_name || p.brand || '';
       const cat = p.category_name || p.category || 'عام';
 
@@ -110,14 +112,30 @@ export function ProductCatalogComponent({
       const nameNorm = normalizeArabic(name);
       const brandNorm = normalizeArabic(brand);
 
-      if (nameNorm.includes(qNorm) || brandNorm.includes(qNorm)) {
+      if (
+        nameNorm.includes(qNorm) ||
+        brandNorm.includes(qNorm) ||
+        nameEn.toLowerCase().includes(qLower)
+      ) {
         return true;
+      }
+
+      // البحث داخل البيانات البيطرية/التخصصية (المادة الفعالة، الحيوان المستهدف، إلخ)
+      if (p.metadata) {
+        const metaStr =
+          typeof p.metadata === 'string' ? p.metadata : JSON.stringify(p.metadata);
+        if (
+          normalizeArabic(metaStr).includes(qNorm) ||
+          metaStr.toLowerCase().includes(qLower)
+        ) {
+          return true;
+        }
       }
 
       // مطابقة الباركود أو الـ SKU المباشر
       const hasBarcodeOrSku = p.variants?.some((v: any) =>
-        v.barcodes?.some((b: string) => b.toLowerCase().includes(searchQuery.trim().toLowerCase())) ||
-        (v.sku && v.sku.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+        v.barcodes?.some((b: string) => b.toLowerCase().includes(qLower)) ||
+        (v.sku && v.sku.toLowerCase().includes(qLower))
       );
 
       return Boolean(hasBarcodeOrSku);
@@ -156,13 +174,13 @@ export function ProductCatalogComponent({
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        backgroundColor: '#161B22',
+        backgroundColor: 'var(--bg-surface)',
         borderRadius: 14,
         padding: 14,
         gap: 12,
         overflow: 'hidden',
         boxSizing: 'border-box',
-        border: '1px solid #262E3D',
+        border: '1px solid var(--border-light)',
         ...style,
       }}
     >
@@ -176,15 +194,15 @@ export function ProductCatalogComponent({
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            backgroundColor: '#0B0E14',
-            border: '1px solid #262E3D',
+            backgroundColor: 'var(--bg-app)',
+            border: '1px solid var(--border-light)',
             borderRadius: 10,
             padding: '0 12px',
             height: 38,
             transition: 'border-color 0.15s ease',
           }}
         >
-          <AppIcon name="search" size={17} color="#94A3B8" />
+          <AppIcon name="search" size={17} color="var(--text-muted)" />
           <input
             type="text"
             placeholder="بحث سريع في قائمة المنتجات..."
@@ -197,7 +215,7 @@ export function ProductCatalogComponent({
               background: 'transparent',
               fontSize: 13,
               fontFamily: 'var(--font-family)',
-              color: '#F8FAFC',
+              color: 'var(--text-main)',
             }}
           />
           {searchQuery && (
@@ -208,7 +226,7 @@ export function ProductCatalogComponent({
                 background: 'none',
                 border: 'none',
                 cursor: 'pointer',
-                color: '#94A3B8',
+                color: 'var(--text-muted)',
                 padding: 2,
               }}
             >
@@ -222,7 +240,7 @@ export function ProductCatalogComponent({
           <span
             style={{
               fontSize: 12,
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               fontWeight: 600,
               fontFamily: 'Space Grotesk, sans-serif',
             }}
@@ -238,17 +256,17 @@ export function ProductCatalogComponent({
               width: 34,
               height: 34,
               borderRadius: 8,
-              border: '1px solid #262E3D',
-              backgroundColor: '#0B0E14',
+              border: '1px solid var(--border-light)',
+              backgroundColor: 'var(--bg-app)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              color: '#FFB800',
+              color: 'var(--color-primary)',
               transition: 'background 0.15s ease',
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#1C222D')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#0B0E14')}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-soft)')}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-app)')}
           >
             <AppIcon name="sync" size={16} />
           </button>
@@ -284,18 +302,18 @@ export function ProductCatalogComponent({
                 gap: 6,
                 padding: '6px 12px',
                 borderRadius: 20,
-                border: isSelected ? '1px solid #FFB800' : '1px solid #262E3D',
-                backgroundColor: isSelected ? 'rgba(255, 184, 0, 0.15)' : '#0B0E14',
-                color: isSelected ? '#FFB800' : '#CBD5E1',
+                border: isSelected ? '1px solid var(--color-primary)' : '1px solid var(--border-light)',
+                backgroundColor: isSelected ? 'var(--color-primary-light)' : 'var(--bg-app)',
+                color: isSelected ? 'var(--color-primary)' : 'var(--text-secondary)',
                 fontWeight: isSelected ? 700 : 500,
                 fontSize: 12,
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
                 transition: 'all 0.15s ease',
-                boxShadow: isSelected ? '0 1px 6px rgba(255, 184, 0, 0.25)' : 'none',
+                boxShadow: isSelected ? '0 1px 6px var(--border-accent)' : 'none',
               }}
             >
-              <AppIcon name={icon} size={15} color={isSelected ? '#FFB800' : '#94A3B8'} />
+              <AppIcon name={icon} size={15} color={isSelected ? 'var(--color-primary)' : 'var(--text-muted)'} />
               <span>{cat}</span>
               <span
                 style={{
@@ -303,8 +321,8 @@ export function ProductCatalogComponent({
                   opacity: 0.9,
                   padding: '1px 5px',
                   borderRadius: 10,
-                  backgroundColor: isSelected ? '#FFB800' : '#161B22',
-                  color: isSelected ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: isSelected ? 'var(--color-primary)' : 'var(--bg-surface)',
+                  color: isSelected ? 'var(--bg-app)' : 'var(--text-secondary)',
                   fontWeight: 700,
                   fontFamily: 'Space Grotesk, sans-serif',
                 }}
@@ -333,7 +351,7 @@ export function ProductCatalogComponent({
               justifyContent: 'center',
               height: '100%',
               gap: 12,
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               padding: 40,
               textAlign: 'center',
             }}
@@ -343,19 +361,19 @@ export function ProductCatalogComponent({
                 width: 60,
                 height: 60,
                 borderRadius: '50%',
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
+                backgroundColor: 'var(--color-primary-light)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 marginBottom: 4,
               }}
             >
-              <AppIcon name="inventory_2" size={30} color="#FFB800" />
+              <AppIcon name="inventory_2" size={30} color="var(--color-primary)" />
             </div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#F8FAFC' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)' }}>
               قاعدة البيانات جاهزة للبدء
             </div>
-            <div style={{ fontSize: 13, color: '#94A3B8', maxWidth: 360, lineHeight: 1.6 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 360, lineHeight: 1.6 }}>
               لا توجد منتجات مسجلة في المتجر حالياً. يمكنك البدء بإضافة منتجاتك وأسعارك من شاشة المنتجات والباركود.
             </div>
           </div>
@@ -368,13 +386,13 @@ export function ProductCatalogComponent({
               justifyContent: 'center',
               height: '100%',
               gap: 10,
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               padding: 40,
               textAlign: 'center',
             }}
           >
-            <AppIcon name="search_off" size={40} color="#64748B" />
-            <div style={{ fontSize: 14, fontWeight: 600, color: '#F8FAFC' }}>لم يتم العثور على منتجات تطابق البحث</div>
+            <AppIcon name="search_off" size={40} color="var(--text-muted)" />
+            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-main)' }}>لم يتم العثور على منتجات تطابق البحث</div>
             <button
               type="button"
               className="btn btn-secondary"
@@ -391,8 +409,8 @@ export function ProductCatalogComponent({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))',
-              gap: 12,
+              gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))',
+              gap: 10,
             }}
           >
             {displayedProducts.map((product) => {
@@ -422,13 +440,13 @@ export function ProductCatalogComponent({
                   }}
                   className="glass-card"
                   style={{
-                    backgroundColor: isOutOfStock ? '#12161F' : '#161B22',
+                    backgroundColor: isOutOfStock ? 'var(--bg-surface-soft)' : 'var(--bg-surface)',
                     borderRadius: 12,
                     padding: 12,
                     display: 'flex',
                     flexDirection: 'column',
                     justifyContent: 'space-between',
-                    border: '1px solid #262E3D',
+                    border: '1px solid var(--border-light)',
                     cursor: isOutOfStock ? 'not-allowed' : 'pointer',
                     opacity: isOutOfStock ? 0.65 : 1,
                     transition: 'all 0.16s ease',
@@ -438,14 +456,14 @@ export function ProductCatalogComponent({
                   onMouseEnter={(e) => {
                     if (!isOutOfStock) {
                       e.currentTarget.style.transform = 'translateY(-2px)';
-                      e.currentTarget.style.borderColor = '#FFB800';
-                      e.currentTarget.style.boxShadow = '0 6px 20px rgba(255, 184, 0, 0.18)';
+                      e.currentTarget.style.borderColor = 'var(--color-primary)';
+                      e.currentTarget.style.boxShadow = '0 6px 20px var(--color-primary-light)';
                     }
                   }}
                   onMouseLeave={(e) => {
                     if (!isOutOfStock) {
                       e.currentTarget.style.transform = 'translateY(0)';
-                      e.currentTarget.style.borderColor = '#262E3D';
+                      e.currentTarget.style.borderColor = 'var(--border-light)';
                       e.currentTarget.style.boxShadow = 'none';
                     }
                   }}
@@ -457,13 +475,13 @@ export function ProductCatalogComponent({
                         width: 28,
                         height: 28,
                         borderRadius: 7,
-                        backgroundColor: 'rgba(255, 184, 0, 0.12)',
+                        backgroundColor: 'var(--color-primary-light)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <AppIcon name={catIcon} size={15} color="#FFB800" />
+                      <AppIcon name={catIcon} size={15} color="var(--color-primary)" />
                     </div>
 
                     {/* شارة المخزون */}
@@ -496,7 +514,7 @@ export function ProductCatalogComponent({
                       style={{
                         fontSize: 13,
                         fontWeight: 700,
-                        color: '#F8FAFC',
+                        color: 'var(--text-main)',
                         margin: 0,
                         lineHeight: 1.35,
                         display: '-webkit-box',
@@ -511,7 +529,7 @@ export function ProductCatalogComponent({
                     <div
                       style={{
                         fontSize: 11,
-                        color: '#94A3B8',
+                        color: 'var(--text-muted)',
                         marginTop: 3,
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
@@ -529,7 +547,7 @@ export function ProductCatalogComponent({
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       paddingTop: 8,
-                      borderTop: '1px dashed #262E3D',
+                      borderTop: '1px dashed var(--border-light)',
                     }}
                   >
                     <div>
@@ -537,14 +555,14 @@ export function ProductCatalogComponent({
                         style={{
                           fontSize: 15,
                           fontWeight: 800,
-                          color: '#FFB800',
+                          color: 'var(--color-primary)',
                           fontFamily: 'Space Grotesk, sans-serif',
                         }}
                       >
                         {formatMoney(price)}
                       </div>
                       {hasMultipleVariants && (
-                        <div style={{ fontSize: 9.5, color: '#FFB800', fontWeight: 600 }}>
+                        <div style={{ fontSize: 9.5, color: 'var(--color-primary)', fontWeight: 600 }}>
                           {product.variants.length} درجات / خيارات
                         </div>
                       )}
@@ -562,18 +580,18 @@ export function ProductCatalogComponent({
                         width: 30,
                         height: 30,
                         borderRadius: 8,
-                        backgroundColor: '#FFB800',
+                        backgroundColor: 'var(--color-primary)',
                         border: 'none',
-                        color: '#0B0E14',
+                        color: 'var(--bg-app)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         cursor: isOutOfStock ? 'not-allowed' : 'pointer',
                         transition: 'all 0.15s ease',
-                        boxShadow: '0 2px 8px rgba(255, 184, 0, 0.3)',
+                        boxShadow: '0 2px 8px var(--border-accent)',
                       }}
                     >
-                      <AppIcon name="add" size={17} color="#0B0E14" />
+                      <AppIcon name="add" size={17} color="var(--bg-app)" />
                     </button>
                   </div>
                 </div>
@@ -598,8 +616,8 @@ export function ProductCatalogComponent({
                     fontWeight: 700,
                     borderRadius: 10,
                     background: 'rgba(255, 184, 0, 0.1)',
-                    border: '1.5px solid rgba(255, 184, 0, 0.35)',
-                    color: '#FFB800',
+                    border: '1.5px solid var(--border-accent)',
+                    color: 'var(--color-primary)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -607,12 +625,12 @@ export function ProductCatalogComponent({
                     transition: 'all 0.15s ease',
                   }}
                   onMouseEnter={(e) => {
-                    e.currentTarget.style.background = 'rgba(255, 184, 0, 0.2)';
-                    e.currentTarget.style.borderColor = '#FFB800';
+                    e.currentTarget.style.background = 'var(--color-primary-light)';
+                    e.currentTarget.style.borderColor = 'var(--color-primary)';
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.background = 'rgba(255, 184, 0, 0.1)';
-                    e.currentTarget.style.borderColor = 'rgba(255, 184, 0, 0.35)';
+                    e.currentTarget.style.borderColor = 'var(--border-accent)';
                   }}
                 >
                   <AppIcon name="expand_more" size={16} />
@@ -645,8 +663,8 @@ export function ProductCatalogComponent({
             style={{
               width: '100%',
               maxWidth: 420,
-              backgroundColor: '#161B22',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-light)',
               borderRadius: 16,
               padding: 20,
               boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
@@ -655,10 +673,10 @@ export function ProductCatalogComponent({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
               <div>
-                <h3 style={{ fontSize: 16, fontWeight: 700, color: '#F8FAFC', margin: 0 }}>
+                <h3 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
                   اختر النوع أو السعة المطلوبة
                 </h3>
-                <span style={{ fontSize: 12, color: '#94A3B8' }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   {variantModalProduct.name_ar || variantModalProduct.name}
                 </span>
               </div>
@@ -669,7 +687,7 @@ export function ProductCatalogComponent({
                   background: 'none',
                   border: 'none',
                   cursor: 'pointer',
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                   padding: 4,
                 }}
               >
@@ -692,25 +710,25 @@ export function ProductCatalogComponent({
                       justifyContent: 'space-between',
                       padding: '10px 14px',
                       borderRadius: 10,
-                      border: '1px solid #262E3D',
-                      backgroundColor: '#0B0E14',
+                      border: '1px solid var(--border-light)',
+                      backgroundColor: 'var(--bg-app)',
                       cursor: isOutOfStock ? 'not-allowed' : 'pointer',
                       opacity: isOutOfStock ? 0.5 : 1,
                       textAlign: 'right',
                       transition: 'all 0.15s ease',
                     }}
                     onMouseEnter={(e) => {
-                      if (!isOutOfStock) e.currentTarget.style.backgroundColor = '#1C222D';
+                      if (!isOutOfStock) e.currentTarget.style.backgroundColor = 'var(--bg-surface-soft)';
                     }}
                     onMouseLeave={(e) => {
-                      if (!isOutOfStock) e.currentTarget.style.backgroundColor = '#0B0E14';
+                      if (!isOutOfStock) e.currentTarget.style.backgroundColor = 'var(--bg-app)';
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#F8FAFC' }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-main)' }}>
                         {v.name || v.variant_name || 'الافتراضي'}
                       </div>
-                      <div style={{ fontSize: 11, color: isOutOfStock ? '#EF4444' : '#94A3B8' }}>
+                      <div style={{ fontSize: 11, color: isOutOfStock ? '#EF4444' : 'var(--text-muted)' }}>
                         {isOutOfStock ? 'غير متوفر بالمخزون' : `المتوفر: ${v.total_stock ?? 0} قطعة`}
                       </div>
                     </div>
@@ -720,13 +738,13 @@ export function ProductCatalogComponent({
                         style={{
                           fontSize: 14,
                           fontWeight: 800,
-                          color: '#FFB800',
+                          color: 'var(--color-primary)',
                           fontFamily: 'Space Grotesk, sans-serif',
                         }}
                       >
                         {formatMoney(v.sale_price ?? 0)}
                       </span>
-                      <AppIcon name="add_circle" size={20} color="#FFB800" />
+                      <AppIcon name="add_circle" size={20} color="var(--color-primary)" />
                     </div>
                   </button>
                 );

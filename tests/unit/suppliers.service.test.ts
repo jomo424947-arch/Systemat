@@ -128,7 +128,7 @@ describe('SuppliersService (خدمة الموردين وحساباتهم)', () =
 
     expect(cashMove).toBeDefined();
     expect(cashMove?.type).toBe('withdrawal');
-    expect(cashMove?.amount).toBe(75000);
+    expect(cashMove?.amount).toBe(-75000);
     expect(cashMove?.note).toContain('سداد للمورد');
   });
 

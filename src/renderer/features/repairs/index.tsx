@@ -36,7 +36,7 @@ const STATUS_CONFIG: Record<
   received: { label: 'تم الاستلام', color: '#60A5FA', bg: 'rgba(96, 165, 250, 0.15)', border: '#3B82F6' },
   inspecting: { label: 'قيد الفحص', color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.15)', border: '#D97706' },
   pending_approval: { label: 'بانتظار الموافقة', color: '#A855F7', bg: 'rgba(168, 85, 247, 0.15)', border: '#9333EA' },
-  in_progress: { label: 'جاري الإصلاح', color: '#FFB800', bg: 'rgba(255, 184, 0, 0.15)', border: '#FFB800' },
+  in_progress: { label: 'جاري الإصلاح', color: 'var(--color-primary)', bg: 'var(--color-primary-light)', border: 'var(--color-primary)' },
   ready: { label: 'جاهز للتسليم', color: '#10B981', bg: 'rgba(16, 185, 129, 0.15)', border: '#059669' },
   delivered: { label: 'تم التسليم', color: '#34D399', bg: 'rgba(52, 211, 153, 0.15)', border: '#10B981' },
   cancelled: { label: 'ملغي / تعذر', color: '#EF4444', bg: 'rgba(239, 68, 68, 0.15)', border: '#DC2626' },
@@ -133,22 +133,22 @@ export function RepairsScreen(): React.ReactElement {
     .reduce((sum, r) => sum + (r.remainingAmount || 0), 0);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '100%', width: '100%' }}>
+    <div className="resp-screen-root" style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '100%', width: '100%' }}>
       {/* بطاقات الإحصائيات العلوية الخمسة */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14 }}>
+      <div className="resp-grid-5" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14 }}>
         <div
           className="glass-card"
-          style={{ padding: '14px 16px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '14px 16px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>إجمالي أجهزة الورشة</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+          <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
             {totalCount} جهاز
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '14px 16px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '14px 16px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>قيد الفحص والإصلاح</div>
           <div style={{ fontSize: 22, fontWeight: 800, color: '#F59E0B', marginTop: 4 }}>
@@ -158,7 +158,7 @@ export function RepairsScreen(): React.ReactElement {
 
         <div
           className="glass-card"
-          style={{ padding: '14px 16px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '14px 16px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>جاهز للتسليم للعميل</div>
           <div style={{ fontSize: 22, fontWeight: 800, color: '#10B981', marginTop: 4 }}>
@@ -168,7 +168,7 @@ export function RepairsScreen(): React.ReactElement {
 
         <div
           className="glass-card"
-          style={{ padding: '14px 16px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '14px 16px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>تم التسليم والمحاسبة</div>
           <div style={{ fontSize: 22, fontWeight: 800, color: '#34D399', marginTop: 4 }}>
@@ -178,10 +178,10 @@ export function RepairsScreen(): React.ReactElement {
 
         <div
           className="glass-card"
-          style={{ padding: '14px 16px', backgroundColor: '#161B22', border: '1px solid rgba(255, 184, 0, 0.4)' }}
+          style={{ padding: '14px 16px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-accent)' }}
         >
-          <div style={{ fontSize: 12, color: '#FFB800' }}>متبقيات مستحقة للتحصيل</div>
-          <div style={{ fontSize: 20, fontWeight: 900, color: '#FFB800', marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: 'var(--color-primary)' }}>متبقيات مستحقة للتحصيل</div>
+          <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--color-primary)', marginTop: 4 }}>
             {formatMoney(totalPendingAmount)}
           </div>
         </div>
@@ -192,8 +192,8 @@ export function RepairsScreen(): React.ReactElement {
         className="glass-card"
         style={{
           padding: '12px 18px',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           display: 'flex',
           flexWrap: 'wrap',
           gap: 12,
@@ -201,8 +201,8 @@ export function RepairsScreen(): React.ReactElement {
           justifyContent: 'space-between',
         }}
       >
-        <div style={{ display: 'flex', gap: 10, flex: 1, maxWidth: 750, alignItems: 'center' }}>
-          <div style={{ flex: 1 }}>
+        <div className="resp-toolbar-group" style={{ display: 'flex', gap: 10, flex: 1, maxWidth: 750, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
             <Input
               placeholder="بحث بكود الصيانة، اسم العميل، الهاتف، موديل الجهاز أو IMEI..."
               value={searchQuery}
@@ -216,10 +216,10 @@ export function RepairsScreen(): React.ReactElement {
             onChange={(e) => setStatusFilter(e.target.value)}
             style={{
               padding: '8px 12px',
-              backgroundColor: '#0B0E14',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-input)',
+              border: '1px solid var(--border-input)',
               borderRadius: 8,
-              color: '#F0F6FC',
+              color: 'var(--text-main)',
               fontSize: 13,
               outline: 'none',
               cursor: 'pointer',
@@ -240,10 +240,10 @@ export function RepairsScreen(): React.ReactElement {
             onChange={(e) => setPaymentFilter(e.target.value as any)}
             style={{
               padding: '8px 12px',
-              backgroundColor: '#0B0E14',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-input)',
+              border: '1px solid var(--border-input)',
               borderRadius: 8,
-              color: '#F0F6FC',
+              color: 'var(--text-main)',
               fontSize: 13,
               outline: 'none',
               cursor: 'pointer',
@@ -256,7 +256,7 @@ export function RepairsScreen(): React.ReactElement {
           </select>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Button variant="outline" size="sm" onClick={fetchRepairs} disabled={isLoading}>
             <RefreshCw size={15} className={isLoading ? 'spin' : ''} style={{ marginLeft: 4 }} />
             تحديث
@@ -267,8 +267,8 @@ export function RepairsScreen(): React.ReactElement {
             size="sm"
             onClick={() => setShowNewModal(true)}
             style={{
-              backgroundColor: '#FFB800',
-              color: '#000000',
+              backgroundColor: 'var(--color-primary)',
+              color: 'var(--color-primary-contrast)',
               fontWeight: 800,
               padding: '8px 16px',
             }}
@@ -284,8 +284,8 @@ export function RepairsScreen(): React.ReactElement {
         className="glass-card"
         style={{
           flex: 1,
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
@@ -299,14 +299,14 @@ export function RepairsScreen(): React.ReactElement {
             onAction={() => setShowNewModal(true)}
           />
         ) : (
-          <div style={{ overflowY: 'auto', flex: 1 }}>
+          <div className="resp-table-scroll" style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', tableLayout: 'auto' }}>
               <thead>
                 <tr
                   style={{
-                    backgroundColor: '#0B0E14',
-                    borderBottom: '1px solid #262E3D',
-                    color: '#94A3B8',
+                    backgroundColor: 'var(--bg-app)',
+                    borderBottom: '1px solid var(--border-light)',
+                    color: 'var(--text-muted)',
                     fontSize: 12,
                     position: 'sticky',
                     top: 0,
@@ -335,19 +335,19 @@ export function RepairsScreen(): React.ReactElement {
                     <tr
                       key={order.id}
                       style={{
-                        borderBottom: '1px solid #1C222D',
+                        borderBottom: '1px solid var(--bg-surface-soft)',
                         cursor: 'pointer',
                         transition: 'background-color 0.15s ease',
                       }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#1C222D')}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-soft)')}
                       onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                       onClick={() => setSelectedOrderId(order.id)}
                     >
                       {/* كود الصيانة */}
-                      <td style={{ padding: '12px 14px', fontWeight: 800, color: '#FFB800' }}>
+                      <td style={{ padding: '12px 14px', fontWeight: 800, color: 'var(--color-primary)' }}>
                         <div>{order.repairCode}</div>
                         {order.depositInvoiceNo && (
-                          <div style={{ fontSize: 10, color: '#94A3B8', fontWeight: 500 }}>
+                          <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 500 }}>
                             عربون: #{order.depositInvoiceNo}
                           </div>
                         )}
@@ -361,7 +361,7 @@ export function RepairsScreen(): React.ReactElement {
                       {/* العميل */}
                       <td style={{ padding: '12px 14px' }}>
                         <div style={{ fontWeight: 600 }}>{order.customerName}</div>
-                        <div style={{ fontSize: 11, color: '#94A3B8', direction: 'ltr', textAlign: 'right' }}>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', direction: 'ltr', textAlign: 'right' }}>
                           {order.customerPhone}
                         </div>
                       </td>
@@ -372,7 +372,7 @@ export function RepairsScreen(): React.ReactElement {
                           {order.deviceBrand} {order.deviceModel}
                         </div>
                         {order.deviceColor && (
-                          <div style={{ fontSize: 11, color: '#94A3B8' }}>{order.deviceColor}</div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{order.deviceColor}</div>
                         )}
                       </td>
 
@@ -383,7 +383,7 @@ export function RepairsScreen(): React.ReactElement {
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
-                            color: '#CBD5E1',
+                            color: 'var(--text-secondary)',
                           }}
                           title={order.reportedIssue}
                         >
@@ -424,9 +424,9 @@ export function RepairsScreen(): React.ReactElement {
                         {hasRemaining ? (
                           <span
                             style={{
-                              backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                              color: '#FFB800',
-                              border: '1px solid rgba(255, 184, 0, 0.3)',
+                              backgroundColor: 'var(--color-primary-light)',
+                              color: 'var(--color-primary)',
+                              border: '1px solid var(--border-accent)',
                               padding: '2px 8px',
                               borderRadius: 6,
                               fontSize: 12,
@@ -455,7 +455,7 @@ export function RepairsScreen(): React.ReactElement {
                       </td>
 
                       {/* التاريخ */}
-                      <td style={{ padding: '12px 14px', fontSize: 11, color: '#94A3B8' }}>
+                      <td style={{ padding: '12px 14px', fontSize: 11, color: 'var(--text-muted)' }}>
                         {formatDateArabic(order.createdAt)}
                       </td>
 
@@ -471,7 +471,7 @@ export function RepairsScreen(): React.ReactElement {
                               variant="primary"
                               size="sm"
                               style={{
-                                backgroundColor: order.status === 'ready' ? '#10B981' : '#161B22',
+                                backgroundColor: order.status === 'ready' ? '#10B981' : 'var(--bg-surface)',
                                 borderColor: order.status === 'ready' ? '#10B981' : '#34D399',
                                 color: order.status === 'ready' ? '#FFFFFF' : '#34D399',
                                 padding: '3px 8px',

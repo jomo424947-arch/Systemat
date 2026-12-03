@@ -42,14 +42,14 @@ const variantStyles: Record<
     color: 'inherit',
   },
   brand: {
-    bg: 'rgba(255, 184, 0, 0.14)',
-    border: 'rgba(255, 184, 0, 0.3)',
-    color: '#FFB800',
+    bg: 'var(--color-primary-light)',
+    border: 'var(--border-accent)',
+    color: 'var(--color-primary)',
   },
   primary: {
-    bg: 'rgba(255, 184, 0, 0.12)',
-    border: 'rgba(255, 184, 0, 0.25)',
-    color: '#FFB800',
+    bg: 'var(--color-primary-light)',
+    border: 'var(--border-accent)',
+    color: 'var(--color-primary)',
   },
   cyan: {
     bg: 'rgba(2, 132, 199, 0.1)',
@@ -176,7 +176,7 @@ export function AppIcon({
             alignItems: 'center',
             justifyContent: 'center',
             boxShadow: '0 2px 4px rgba(220, 38, 38, 0.4)',
-            border: '1.5px solid #FFFFFF',
+            border: '1.5px solid var(--bg-surface)',
             zIndex: 2,
             fontFamily: 'Space Grotesk, sans-serif',
           }}

@@ -1,17 +1,19 @@
 /**
- * معالجات IPC للخدمات السحابية والترخيص والنسخ الاحتياطي المشفر
+ * معالجات IPC للخدمات السحابية والترخيص والنسخ الاحتياطي المشفر (محمية بصلاحيات RBAC)
  */
 
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../../shared/constants/ipc-channels';
+import { PERMISSIONS } from '../../../shared/constants/permissions';
 import {
   cloudLicenseService,
   cloudBackupService,
   cloudRestoreService,
 } from '../../cloud';
+import { requireAuthAndPermission } from '../security-guard';
 
 export function registerCloudIpcHandlers(): void {
-  // 1. جلب حالة الترخيص والاتصال السحابي
+  // 1. جلب حالة الترخيص والاتصال السحابي (مطلوب للعرض عند الإقلاع أيضاً)
   ipcMain.handle(IPC_CHANNELS.CLOUD_GET_STATUS, async () => {
     try {
       const status = cloudLicenseService.getLocalLicenseStatus();
@@ -34,6 +36,7 @@ export function registerCloudIpcHandlers(): void {
   // 3. أخذ نسخة احتياطية سحابية مشفرة فوراً
   ipcMain.handle(IPC_CHANNELS.CLOUD_BACKUP_NOW, async () => {
     try {
+      requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
       const result = await cloudBackupService.performBackup(true);
       return { success: result.success, data: result, error: result.error };
     } catch (err: any) {
@@ -44,6 +47,7 @@ export function registerCloudIpcHandlers(): void {
   // 4. جلب قائمة النسخ السحابية التابعة للترخيص
   ipcMain.handle(IPC_CHANNELS.CLOUD_LIST_BACKUPS, async () => {
     try {
+      requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
       const result = await cloudBackupService.listCloudBackups();
       return result;
     } catch (err: any) {
@@ -51,9 +55,10 @@ export function registerCloudIpcHandlers(): void {
     }
   });
 
-  // 5. استعادة قاعدة البيانات من نسخة سحابية محددة
+  // 5. استعادة قاعدة البيانات من نسخة سحابية محددة (المالك فقط)
   ipcMain.handle(IPC_CHANNELS.CLOUD_RESTORE, async (_event, backupId: string) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.BACKUP_RESTORE, { allowedRoles: ['owner'] });
       if (!backupId || typeof backupId !== 'string') {
         throw new Error('معرف النسخة الاحتياطية مطلوب للاستعادة');
       }
@@ -69,6 +74,7 @@ export function registerCloudIpcHandlers(): void {
     IPC_CHANNELS.CLOUD_SET_AUTO_BACKUP,
     async (_event, payload: { enabled: boolean; intervalHours?: number }) => {
       try {
+        requireAuthAndPermission(PERMISSIONS.SETTINGS_MANAGE);
         const { enabled, intervalHours } = payload;
         cloudBackupService.setAutoBackup(enabled, intervalHours ?? 24);
         return { success: true };
@@ -78,4 +84,3 @@ export function registerCloudIpcHandlers(): void {
     }
   );
 }
-

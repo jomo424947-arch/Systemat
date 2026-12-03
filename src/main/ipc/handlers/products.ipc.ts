@@ -1,21 +1,23 @@
 /**
- * معالجات IPC للمنتجات والباركود والاستيراد والطباعة
+ * معالجات IPC للمنتجات والباركود والاستيراد والطباعة (مع عزل أسعار التكلفة عن الكاشير)
  */
 
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../../shared/constants/ipc-channels';
+import { PERMISSIONS } from '../../../shared/constants/permissions';
 import { productsService } from '../../services/products.service';
 import { promotionsService } from '../../services/promotions.service';
 import { importService } from '../../services/import.service';
 import { barcodePrinter } from '../../printing/barcode-printer';
-import { sessionService } from '../../services/session.service';
+import { requireAuthAndPermission, stripCostForCashier } from '../security-guard';
 
 export function registerProductsIpcHandlers(): void {
   // بحث المنتجات
   ipcMain.handle(IPC_CHANNELS.PRODUCTS_SEARCH, async (_event, query, options) => {
     try {
+      requireAuthAndPermission();
       const products = await productsService.searchProducts(query, options);
-      return { success: true, data: products };
+      return { success: true, data: stripCostForCashier(products) };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -24,8 +26,9 @@ export function registerProductsIpcHandlers(): void {
   // فحص بالباركود
   ipcMain.handle(IPC_CHANNELS.PRODUCTS_GET_BY_BARCODE, async (_event, barcode) => {
     try {
+      requireAuthAndPermission();
       const product = await productsService.getProductByBarcode(barcode);
-      return { success: true, data: product };
+      return { success: true, data: stripCostForCashier(product) };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -34,8 +37,9 @@ export function registerProductsIpcHandlers(): void {
   // قائمة المنتجات
   ipcMain.handle(IPC_CHANNELS.PRODUCTS_LIST, async (_event, options) => {
     try {
+      requireAuthAndPermission();
       const products = await productsService.searchProducts('', options);
-      return { success: true, data: products };
+      return { success: true, data: stripCostForCashier(products) };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
@@ -44,18 +48,19 @@ export function registerProductsIpcHandlers(): void {
   // تفاصيل منتج واحد
   ipcMain.handle(IPC_CHANNELS.PRODUCTS_GET, async (_event, id) => {
     try {
+      requireAuthAndPermission();
       const product = productsService.getProductDetails(id);
-      return { success: true, data: product };
+      return { success: true, data: stripCostForCashier(product) };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
   });
 
   // إنشاء منتج
-  ipcMain.handle(IPC_CHANNELS.PRODUCTS_CREATE, async (_event, input, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PRODUCTS_CREATE, async (_event, input) => {
     try {
-      const effectiveUserId = actorUserId || sessionService.getCurrentUserId() || 1;
-      const product = await productsService.createProduct(input, effectiveUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      const product = await productsService.createProduct(input, actor.id);
       return { success: true, data: product };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -63,21 +68,21 @@ export function registerProductsIpcHandlers(): void {
   });
 
   // تحديث منتج وأسعاره وباركوده
-  ipcMain.handle(IPC_CHANNELS.PRODUCTS_UPDATE, async (_event, id, input, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PRODUCTS_UPDATE, async (_event, id, input) => {
     try {
-      const effectiveUserId = actorUserId || sessionService.getCurrentUserId() || 1;
-      const product = await productsService.updateProduct(id, input, effectiveUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      const product = await productsService.updateProduct(id, input, actor.id);
       return { success: true, data: product };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
   });
 
-  // حذف منتج (ذكي: حذف نهائي إذا لم تكن له مبيعات، أو أرشفة آمنة إذا كانت له مبيعات سابقة)
-  ipcMain.handle(IPC_CHANNELS.PRODUCTS_DELETE, async (_event, id, actorUserId) => {
+  // حذف منتج (حذف نهائي أو أرشفة آمنة)
+  ipcMain.handle(IPC_CHANNELS.PRODUCTS_DELETE, async (_event, id) => {
     try {
-      const effectiveUserId = actorUserId || sessionService.getCurrentUserId() || 1;
-      const result = await productsService.deleteProduct(id, effectiveUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      const result = await productsService.deleteProduct(id, actor.id);
       return { success: true, data: result };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -87,6 +92,7 @@ export function registerProductsIpcHandlers(): void {
   // سجل تغير أسعار المنتج
   ipcMain.handle(IPC_CHANNELS.PRODUCTS_GET_PRICE_HISTORY, async (_event, productId) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
       const history = productsService.getProductPriceHistory(productId);
       return { success: true, data: history };
     } catch (err: any) {
@@ -97,6 +103,7 @@ export function registerProductsIpcHandlers(): void {
   // كارت حركة الصنف
   ipcMain.handle(IPC_CHANNELS.PRODUCTS_GET_STOCK_CARD, async (_event, productId) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
       const card = productsService.getProductStockCard(productId);
       return { success: true, data: card };
     } catch (err: any) {
@@ -105,10 +112,10 @@ export function registerProductsIpcHandlers(): void {
   });
 
   // أرشفة منتج
-  ipcMain.handle(IPC_CHANNELS.PRODUCTS_ARCHIVE, async (_event, id, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PRODUCTS_ARCHIVE, async (_event, id) => {
     try {
-      const effectiveUserId = actorUserId || sessionService.getCurrentUserId() || 1;
-      await productsService.archiveProduct(id, effectiveUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      await productsService.archiveProduct(id, actor.id);
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -118,6 +125,7 @@ export function registerProductsIpcHandlers(): void {
   // --- معالجات العروض الترويجية (Promotions) ---
   ipcMain.handle(IPC_CHANNELS.PROMOTIONS_LIST, async (_event, activeOnly) => {
     try {
+      requireAuthAndPermission();
       const promos = promotionsService.getPromotions(activeOnly);
       return { success: true, data: promos };
     } catch (err: any) {
@@ -127,6 +135,7 @@ export function registerProductsIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.PROMOTIONS_GET, async (_event, id) => {
     try {
+      requireAuthAndPermission();
       const promo = promotionsService.getPromotionById(id);
       return { success: true, data: promo };
     } catch (err: any) {
@@ -134,27 +143,30 @@ export function registerProductsIpcHandlers(): void {
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PROMOTIONS_CREATE, async (_event, input, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PROMOTIONS_CREATE, async (_event, input) => {
     try {
-      const promo = promotionsService.createPromotion(input, actorUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      const promo = promotionsService.createPromotion(input, actor.id);
       return { success: true, data: promo };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PROMOTIONS_UPDATE, async (_event, id, input, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PROMOTIONS_UPDATE, async (_event, id, input) => {
     try {
-      const promo = promotionsService.updatePromotion(id, input, actorUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      const promo = promotionsService.updatePromotion(id, input, actor.id);
       return { success: true, data: promo };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.PROMOTIONS_DELETE, async (_event, id, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PROMOTIONS_DELETE, async (_event, id) => {
     try {
-      const deleted = promotionsService.deletePromotion(id, actorUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      const deleted = promotionsService.deletePromotion(id, actor.id);
       return { success: true, data: { deleted } };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -163,6 +175,7 @@ export function registerProductsIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.PROMOTIONS_CALCULATE, async (_event, items) => {
     try {
+      requireAuthAndPermission();
       const discounts = promotionsService.calculateDiscounts(items);
       return { success: true, data: discounts };
     } catch (err: any) {
@@ -171,9 +184,10 @@ export function registerProductsIpcHandlers(): void {
   });
 
   // تحديث بالجملة
-  ipcMain.handle(IPC_CHANNELS.PRODUCTS_BULK_UPDATE, async (_event, input, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PRODUCTS_BULK_UPDATE, async (_event, input) => {
     try {
-      const count = await productsService.bulkUpdate(input, actorUserId);
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
+      const count = await productsService.bulkUpdate(input, actor.id);
       return { success: true, data: { updatedCount: count } };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -183,6 +197,7 @@ export function registerProductsIpcHandlers(): void {
   // توليد باركود داخلي
   ipcMain.handle(IPC_CHANNELS.PRODUCTS_GENERATE_BARCODE, async () => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
       const barcode = await productsService.generateInternalBarcode();
       return { success: true, data: barcode };
     } catch (err: any) {
@@ -191,8 +206,9 @@ export function registerProductsIpcHandlers(): void {
   });
 
   // استيراد ملف إكسيل / CSV
-  ipcMain.handle(IPC_CHANNELS.PRODUCTS_IMPORT_EXCEL, async (_event, fileContentOrRows, actorUserId) => {
+  ipcMain.handle(IPC_CHANNELS.PRODUCTS_IMPORT_EXCEL, async (_event, fileContentOrRows) => {
     try {
+      const actor = requireAuthAndPermission(PERMISSIONS.PRODUCTS_MANAGE);
       let rows: any[] = [];
       if (typeof fileContentOrRows === 'string') {
         rows = importService.parseCsv(fileContentOrRows);
@@ -209,7 +225,7 @@ export function registerProductsIpcHandlers(): void {
         };
       }
 
-      const result = await importService.executeImport(validation.validRows, actorUserId);
+      const result = await importService.executeImport(validation.validRows, actor.id);
       return { success: true, data: result, validation };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -219,6 +235,7 @@ export function registerProductsIpcHandlers(): void {
   // طباعة ملصقات الباركود
   ipcMain.handle(IPC_CHANNELS.BARCODES_PRINT_LABELS, async (_event, labels, options) => {
     try {
+      requireAuthAndPermission();
       const result = await barcodePrinter.printLabels(labels, options);
       return result;
     } catch (err: any) {
@@ -226,9 +243,10 @@ export function registerProductsIpcHandlers(): void {
     }
   });
 
-  // جلب قائمة الطابعات المثبتة وتصنيف طابعات الباركود الحرارية
+  // جلب قائمة الطابعات المثبتة
   ipcMain.handle(IPC_CHANNELS.PRINTERS_LIST, async (_event, forceRefresh?: boolean) => {
     try {
+      requireAuthAndPermission();
       const printers = await barcodePrinter.getSystemPrinters(forceRefresh);
       return { success: true, data: printers };
     } catch (err: any) {
@@ -239,6 +257,7 @@ export function registerProductsIpcHandlers(): void {
   // تفريغ قائمة الطباعة وإلغاء المهام العالقة
   ipcMain.handle(IPC_CHANNELS.PRINTERS_CLEAR_QUEUE, async (_event, printerName?: string) => {
     try {
+      requireAuthAndPermission();
       const res = await barcodePrinter.clearPrintQueue(printerName);
       return res;
     } catch (err: any) {

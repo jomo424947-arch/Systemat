@@ -30,12 +30,12 @@ const sizeConfig: Record<
   GlassIconSize,
   { box: number; icon: number; radius: number; badgeSize: number }
 > = {
-  xs: { box: 28, icon: 16, radius: 8, badgeSize: 14 },
-  sm: { box: 34, icon: 19, radius: 9, badgeSize: 16 },
-  md: { box: 40, icon: 22, radius: 11, badgeSize: 18 },
-  lg: { box: 48, icon: 26, radius: 13, badgeSize: 20 },
-  xl: { box: 58, icon: 30, radius: 15, badgeSize: 22 },
-  '2xl': { box: 72, icon: 38, radius: 18, badgeSize: 24 },
+  xs: { box: 28, icon: 16, radius: 7, badgeSize: 14 },
+  sm: { box: 34, icon: 18, radius: 8, badgeSize: 16 },
+  md: { box: 38, icon: 20, radius: 9, badgeSize: 17 },
+  lg: { box: 44, icon: 23, radius: 11, badgeSize: 18 },
+  xl: { box: 52, icon: 26, radius: 13, badgeSize: 20 },
+  '2xl': { box: 64, icon: 32, radius: 15, badgeSize: 22 },
 };
 
 const variantConfig: Record<
@@ -44,94 +44,93 @@ const variantConfig: Record<
     bg: string;
     border: string;
     iconColor: string;
-    glowColor: string;
     activeBg: string;
     activeBorder: string;
+    activeIconColor: string;
   }
 > = {
   brand: {
-    bg: 'rgba(255, 184, 0, 0.12)',
-    border: 'rgba(255, 184, 0, 0.3)',
-    iconColor: '#FFB800',
-    glowColor: 'rgba(255, 184, 0, 0.35)',
-    activeBg: 'linear-gradient(135deg, #FFB800 0%, #FFA800 100%)',
-    activeBorder: '#FFB800',
+    bg: 'var(--color-primary-light)',
+    border: 'var(--border-accent)',
+    iconColor: 'var(--color-primary)',
+    activeBg: 'var(--color-primary)',
+    activeBorder: 'var(--color-primary)',
+    activeIconColor: 'var(--color-primary-contrast)',
   },
   primary: {
-    bg: 'rgba(255, 184, 0, 0.12)',
-    border: 'rgba(255, 184, 0, 0.28)',
-    iconColor: '#FFB800',
-    glowColor: 'rgba(255, 184, 0, 0.3)',
-    activeBg: '#FFB800',
-    activeBorder: '#FFB800',
+    bg: 'var(--color-primary-light)',
+    border: 'var(--border-accent)',
+    iconColor: 'var(--color-primary)',
+    activeBg: 'var(--color-primary)',
+    activeBorder: 'var(--color-primary)',
+    activeIconColor: 'var(--color-primary-contrast)',
   },
   gold: {
-    bg: 'rgba(255, 184, 0, 0.14)',
-    border: 'rgba(255, 184, 0, 0.3)',
-    iconColor: '#FFB800',
-    glowColor: 'rgba(255, 184, 0, 0.35)',
-    activeBg: '#FFB800',
-    activeBorder: '#FFB800',
+    bg: 'var(--badge-warn-bg)',
+    border: 'rgba(217, 119, 6, 0.25)',
+    iconColor: 'var(--badge-warn-text)',
+    activeBg: 'var(--color-warning)',
+    activeBorder: 'var(--color-warning)',
+    activeIconColor: '#FFFFFF',
   },
   rose: {
-    bg: 'rgba(255, 184, 0, 0.15)',
-    border: 'rgba(255, 184, 0, 0.35)',
-    iconColor: '#FFB800',
-    glowColor: 'rgba(255, 184, 0, 0.4)',
-    activeBg: 'linear-gradient(135deg, #FFB800 0%, #FFA800 100%)',
-    activeBorder: '#FFB800',
+    bg: 'var(--color-primary-light)',
+    border: 'var(--border-accent)',
+    iconColor: 'var(--color-primary)',
+    activeBg: 'var(--color-primary)',
+    activeBorder: 'var(--color-primary)',
+    activeIconColor: 'var(--color-primary-contrast)',
   },
   danger: {
-    bg: 'rgba(220, 38, 38, 0.1)',
-    border: 'rgba(220, 38, 38, 0.25)',
-    iconColor: '#DC2626',
-    glowColor: 'rgba(220, 38, 38, 0.3)',
-    activeBg: '#DC2626',
-    activeBorder: '#DC2626',
+    bg: 'var(--color-danger-bg)',
+    border: 'rgba(var(--color-danger-rgb), 0.28)',
+    iconColor: 'var(--color-danger-text)',
+    activeBg: 'var(--color-danger)',
+    activeBorder: 'var(--color-danger)',
+    activeIconColor: '#FFFFFF',
   },
   success: {
-    bg: 'rgba(22, 163, 74, 0.1)',
-    border: 'rgba(22, 163, 74, 0.25)',
-    iconColor: '#16A34A',
-    glowColor: 'rgba(22, 163, 74, 0.3)',
-    activeBg: '#16A34A',
-    activeBorder: '#16A34A',
+    bg: 'var(--color-success-bg)',
+    border: 'rgba(var(--color-primary-rgb), 0.28)',
+    iconColor: 'var(--color-success-text)',
+    activeBg: 'var(--color-success)',
+    activeBorder: 'var(--color-success)',
+    activeIconColor: 'var(--color-primary-contrast)',
   },
   cyan: {
-    bg: 'rgba(2, 132, 199, 0.1)',
-    border: 'rgba(2, 132, 199, 0.25)',
-    iconColor: '#0284C7',
-    glowColor: 'rgba(2, 132, 199, 0.3)',
+    bg: 'var(--color-info-bg)',
+    border: 'rgba(56, 189, 248, 0.28)',
+    iconColor: 'var(--color-info-text)',
     activeBg: '#0284C7',
     activeBorder: '#0284C7',
+    activeIconColor: '#FFFFFF',
   },
   purple: {
-    bg: 'rgba(124, 58, 237, 0.1)',
-    border: 'rgba(124, 58, 237, 0.25)',
-    iconColor: '#7C3AED',
-    glowColor: 'rgba(124, 58, 237, 0.3)',
-    activeBg: '#7C3AED',
-    activeBorder: '#7C3AED',
+    bg: 'rgba(36, 16, 70, 0.16)',
+    border: 'rgba(124, 58, 237, 0.26)',
+    iconColor: '#A78BFA',
+    activeBg: '#241046',
+    activeBorder: '#241046',
+    activeIconColor: '#FFFFFF',
   },
   neutral: {
-    bg: 'rgba(0, 0, 0, 0.04)',
-    border: 'rgba(0, 0, 0, 0.08)',
-    iconColor: '#475569',
-    glowColor: 'rgba(0, 0, 0, 0.06)',
-    activeBg: '#475569',
-    activeBorder: '#475569',
+    bg: 'var(--bg-surface-soft)',
+    border: 'var(--border-light)',
+    iconColor: 'var(--text-muted)',
+    activeBg: 'var(--text-secondary)',
+    activeBorder: 'var(--text-secondary)',
+    activeIconColor: 'var(--bg-surface)',
   },
   info: {
-    bg: 'rgba(2, 132, 199, 0.1)',
-    border: 'rgba(2, 132, 199, 0.25)',
-    iconColor: '#0284C7',
-    glowColor: 'rgba(2, 132, 199, 0.3)',
+    bg: 'var(--color-info-bg)',
+    border: 'rgba(56, 189, 248, 0.28)',
+    iconColor: 'var(--color-info-text)',
     activeBg: '#0284C7',
     activeBorder: '#0284C7',
+    activeIconColor: '#FFFFFF',
   },
 };
 
-/** قاموس التحويل الذكي من مكونات Lucide إلى أسماء Material Symbols Outlined */
 const lucideToMaterialMap: Record<string, string> = {
   ShoppingCart: 'point_of_sale',
   Receipt: 'receipt_long',
@@ -142,7 +141,6 @@ const lucideToMaterialMap: Record<string, string> = {
   Coins: 'payments',
   BarChart3: 'query_stats',
   Settings: 'settings',
-  Sparkles: 'auto_awesome',
   Lock: 'lock',
   LogOut: 'logout',
   Volume2: 'volume_up',
@@ -192,8 +190,6 @@ const lucideToMaterialMap: Record<string, string> = {
   History: 'history',
   TrendingUp: 'trending_up',
   TrendingDown: 'trending_down',
-  ArrowUpRight: 'arrow_outward',
-  ArrowDownLeft: 'call_received',
   Folder: 'folder',
   Copy: 'content_copy',
   BarChart: 'bar_chart',
@@ -211,7 +207,6 @@ export function GlassIcon({
   icon,
   size = 'md',
   variant = 'brand',
-  glow = false,
   active = false,
   interactive = false,
   className = '',
@@ -223,12 +218,12 @@ export function GlassIcon({
 
   const currentBg = active ? vcfg.activeBg : vcfg.bg;
   const currentBorder = active ? vcfg.activeBorder : vcfg.border;
-  const currentIconColor = active ? '#FFFFFF' : vcfg.iconColor;
+  const currentIconColor = active ? vcfg.activeIconColor : vcfg.iconColor;
 
-  // فحص ما إذا كان اسم الرمز نصياً أو مكون Lucide
   let materialSymbolName: string | null = null;
   const IconComponent: any =
-    typeof icon === 'function' || (icon && typeof icon === 'object' && ((icon as any).$$typeof || (icon as any).render))
+    typeof icon === 'function' ||
+    (icon && typeof icon === 'object' && ((icon as any).$$typeof || (icon as any).render))
       ? icon
       : null;
 
@@ -254,17 +249,13 @@ export function GlassIcon({
         minWidth: cfg.box,
         minHeight: cfg.box,
         borderRadius: cfg.radius,
-        background: currentBg,
+        backgroundColor: currentBg,
         border: `1px solid ${currentBorder}`,
-        boxShadow: glow || active
-          ? `0 3px 12px ${vcfg.glowColor}`
-          : '0 1px 3px rgba(0, 0, 0, 0.04)',
-        transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
+        transition: 'background-color 0.15s ease, border-color 0.15s ease',
         cursor: interactive ? 'pointer' : 'inherit',
         ...style,
       }}
     >
-      {/* عرض رمز Material Symbols Outlined ليتطابق مع نظام CCMS المرفق */}
       {materialSymbolName ? (
         <span
           className="material-symbols-outlined"
@@ -276,46 +267,34 @@ export function GlassIcon({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            transition: 'color 0.18s ease, transform 0.18s ease',
           }}
         >
           {materialSymbolName}
         </span>
       ) : IconComponent ? (
-        <IconComponent
-          size={cfg.icon}
-          color={currentIconColor}
-          strokeWidth={2}
-          style={{
-            position: 'relative',
-            zIndex: 1,
-            transition: 'color 0.18s ease, transform 0.18s ease',
-          }}
-        />
+        <IconComponent size={cfg.icon} color={currentIconColor} strokeWidth={2} />
       ) : null}
 
-      {/* شارة إشعار صغيرة */}
       {badge !== undefined && (
         <span
           style={{
             position: 'absolute',
             top: -4,
-            left: -4,
+            insetInlineEnd: -4,
             minWidth: cfg.badgeSize,
             height: cfg.badgeSize,
             padding: '0 4px',
             borderRadius: cfg.badgeSize / 2,
-            backgroundColor: '#DC2626',
+            backgroundColor: 'var(--color-danger)',
             color: '#FFFFFF',
             fontSize: 10,
             fontWeight: 700,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 2px 4px rgba(220, 38, 38, 0.35)',
-            border: '1.5px solid #FFFFFF',
+            border: '1.5px solid var(--bg-surface)',
             zIndex: 2,
-            fontFamily: 'Space Grotesk, sans-serif',
+            fontFamily: 'var(--font-mono)',
           }}
         >
           {badge}

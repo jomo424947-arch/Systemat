@@ -5,16 +5,19 @@ import {
   AlertTriangle,
   History,
   CheckCircle2,
-  AlertCircle,
-  Plus,
   RefreshCw,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
+import { Modal } from '../../components/common/Modal';
 import { GlassIcon } from '../../components/common/GlassIcon';
 import { sounds } from '../../lib/sounds';
 import { useToast } from '../../components/common/ToastContext';
+import { useUser } from '../../lib/UserContext';
+import { useSystemat } from '../../lib/SystematContext';
+import { formatDateTimeArabic } from '../../lib/formatters';
 
 interface BatchRow {
   id: number;
@@ -22,7 +25,7 @@ interface BatchRow {
   variantName?: string;
   barcode: string;
   batchNumber: string;
-  expiryDate: string;
+  expiryDate: string | null;
   qty: number;
   daysRemaining: number;
 }
@@ -37,13 +40,42 @@ interface MovementRow {
   actor: string;
 }
 
+type ExpiryFilterType = 'all' | 'valid' | 'near' | 'expired';
+
 export function InventoryScreen(): React.ReactElement {
   const { success: toastSuccess, error: toastError } = useToast();
+  const { currentUser } = useUser();
+  const { businessConfig, t, bi, language } = useSystemat();
+
   const [activeSubTab, setActiveSubTab] = useState<'batches' | 'movements'>('batches');
+  const [expiryFilter, setExpiryFilter] = useState<ExpiryFilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+
+  // مودال إهلاك منتهي الصلاحية
+  const [expiredModalBatch, setExpiredModalBatch] = useState<BatchRow | null>(null);
+  const [expiredQtyStr, setExpiredQtyStr] = useState('');
+  const [expiredNote, setExpiredNote] = useState('');
+  const [isSubmittingExpired, setIsSubmittingExpired] = useState(false);
+
+  const isVet = businessConfig.id === 'vet_pharmacy';
+
+  const getMovementLabel = (type: string): string => {
+    const map: Record<string, [string, string]> = {
+      adjust_in: ['رصيد افتتاحي / إضافة مخزن', 'Opening / Adjust In'],
+      sale: ['صرف مبيعات كاشير', 'POS Sale'],
+      purchase: ['توريد فاتورة مشتريات', 'Purchase Receiving'],
+      sale_return: ['مرتجع مبيعات من عميل', 'Customer Return'],
+      purchase_return: ['مرتجع مشتريات لمورد', 'Supplier Return'],
+      adjust_out: ['تسوية عجز مخزني', 'Adjustment Out'],
+      expired: ['إهلاك منتهي الصلاحية', 'Expired Write-Off'],
+      tester: ['عينة / استهلاك داخلي', 'Sample / Internal Use'],
+    };
+    const pair = map[type];
+    return pair ? (language === 'en' ? pair[1] : pair[0]) : type;
+  };
 
   const fetchInventoryData = async () => {
     setIsLoading(true);
@@ -51,23 +83,22 @@ export function InventoryScreen(): React.ReactElement {
       const electron = (window as any).electron;
       if (!electron) return;
 
-      // 1. جلب الدفعات الحقيقية
       if (electron.getExpiringBatches) {
-        const res = await electron.getExpiringBatches(3650); // جلب دفعات حتى 10 سنوات
+        const res = await electron.getExpiringBatches(3650);
         if (res?.success && Array.isArray(res.data)) {
           const mapped: BatchRow[] = res.data.map((b: any) => ({
             id: b.batch_id || b.id,
-            productName: b.product_name || 'مستحضر تجميل',
+            productName: b.product_name || bi('صنف', 'Item'),
             variantName: b.variant_name,
             barcode: b.barcode || '---',
             batchNumber: b.batch_no || `BATCH-${b.id}`,
-            expiryDate: b.expiry_date || 'بدون تاريخ صلاحية (رصيد افتتاحي)',
+            expiryDate: b.expiry_date || null,
             qty: b.qty_remaining ?? b.quantity_remaining ?? 0,
-            daysRemaining: b.days_remaining ?? (
-              b.expiry_date
+            daysRemaining:
+              b.days_remaining ??
+              (b.expiry_date
                 ? Math.ceil((new Date(b.expiry_date).getTime() - Date.now()) / (1000 * 3600 * 24))
-                : 9999
-            ),
+                : 9999),
           }));
           setBatches(mapped);
         } else {
@@ -75,38 +106,25 @@ export function InventoryScreen(): React.ReactElement {
         }
       }
 
-      // 2. جلب حركات المخزون الحقيقية
       if (electron.getStockMovements) {
-        const movRes = await electron.getStockMovements({ limit: 100 });
+        const movRes = await electron.getStockMovements({ limit: 120 });
         if (movRes?.success && movRes.data?.movements) {
-          const mappedMovs: MovementRow[] = movRes.data.movements.map((m: any) => {
-            let typeLabel = m.type;
-            if (m.type === 'adjust_in') typeLabel = 'رصيد افتتاحي / تسوية';
-            else if (m.type === 'sale') typeLabel = 'مبيعات كاشير';
-            else if (m.type === 'purchase') typeLabel = 'توريد مشتريات';
-            else if (m.type === 'sale_return') typeLabel = 'مرتجع مبيعات';
-            else if (m.type === 'purchase_return') typeLabel = 'مرتجع مورد';
-            else if (m.type === 'adjust_out') typeLabel = 'تسوية عجز';
-            else if (m.type === 'expired') typeLabel = 'إهلاك منتهي';
-            else if (m.type === 'tester') typeLabel = 'تستر وعينات';
-
-            return {
-              id: m.id,
-              productName: m.product_name || 'صنف',
-              type: typeLabel,
-              qtyChange: m.qty,
-              reason: m.note || '---',
-              date: m.created_at || '---',
-              actor: m.username || 'المستخدم',
-            };
-          });
+          const mappedMovs: MovementRow[] = movRes.data.movements.map((m: any) => ({
+            id: m.id,
+            productName: m.product_name || bi('صنف', 'Item'),
+            type: getMovementLabel(m.type),
+            qtyChange: m.qty,
+            reason: m.note || '---',
+            date: m.created_at || '---',
+            actor: m.username || bi('المستخدم', 'Staff'),
+          }));
           setMovements(mappedMovs);
         } else {
           setMovements([]);
         }
       }
     } catch (err: any) {
-      toastError(err.message || 'تعذر جلب بيانات المخزون');
+      toastError(err.message || bi('تعذر جلب بيانات المخزون', 'Failed to fetch inventory data'));
     } finally {
       setIsLoading(false);
     }
@@ -114,347 +132,364 @@ export function InventoryScreen(): React.ReactElement {
 
   useEffect(() => {
     fetchInventoryData();
-  }, []);
+  }, [language]);
 
-  const expiringNearCount = batches.filter((b) => b.daysRemaining <= 45 && b.daysRemaining > 0).length;
+  const nearThresholdDays = isVet ? 90 : 45;
+  const expiringNearCount = batches.filter((b) => b.daysRemaining <= nearThresholdDays && b.daysRemaining > 0).length;
   const expiredCount = batches.filter((b) => b.daysRemaining <= 0).length;
-  const validCount = batches.filter((b) => b.daysRemaining > 45).length;
+  const validCount = batches.filter((b) => b.daysRemaining > nearThresholdDays).length;
 
   const filteredBatches = batches.filter((b) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return b.productName.toLowerCase().includes(q) || b.batchNumber.toLowerCase().includes(q);
+    if (expiryFilter === 'near' && (b.daysRemaining > nearThresholdDays || b.daysRemaining <= 0)) return false;
+    if (expiryFilter === 'expired' && b.daysRemaining > 0) return false;
+    if (expiryFilter === 'valid' && b.daysRemaining <= nearThresholdDays) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      b.productName.toLowerCase().includes(q) ||
+      b.batchNumber.toLowerCase().includes(q) ||
+      b.barcode.toLowerCase().includes(q)
+    );
   });
 
   const filteredMovements = movements.filter((m) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
     return m.productName.toLowerCase().includes(q) || m.type.toLowerCase().includes(q);
   });
 
+  const openWriteOffModal = (batch: BatchRow) => {
+    sounds.playClick();
+    setExpiredModalBatch(batch);
+    setExpiredQtyStr(batch.qty.toString());
+    setExpiredNote(
+      isVet
+        ? bi('إهلاك دواء منتهي الصلاحية', 'Expired veterinary medicine write-off')
+        : bi('إهلاك صنف تالف / منتهي الصلاحية', 'Damaged / expired stock write-off')
+    );
+  };
+
+  const handleConfirmMarkExpired = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!expiredModalBatch) return;
+    const qty = parseInt(expiredQtyStr, 10);
+    if (isNaN(qty) || qty <= 0 || qty > expiredModalBatch.qty) {
+      sounds.playError();
+      toastError(bi('يرجى إدخال كمية صحيحة لا تتجاوز الرصيد المتاح', 'Enter a valid quantity within available stock'));
+      return;
+    }
+
+    setIsSubmittingExpired(true);
+    try {
+      const electron = (window as any).electron;
+      if (electron?.markExpired) {
+        const res = await electron.markExpired({
+          batchId: expiredModalBatch.id,
+          qty,
+          userId: currentUser?.id || 1,
+          note: expiredNote.trim() || bi('إهلاك منتهي الصلاحية', 'Expired write-off'),
+        });
+        if (res && res.success === false) {
+          throw new Error(res.error || bi('فشل تسجيل الإهلاك', 'Failed to write off batch'));
+        }
+      }
+      sounds.playSaleSuccess();
+      toastSuccess(bi(`تم تسجيل إهلاك ${qty} وحدة وتحديث الرصيد بنجاح`, `Wrote off ${qty} units successfully`));
+      setExpiredModalBatch(null);
+      fetchInventoryData();
+    } catch (err: any) {
+      sounds.playError();
+      toastError(err.message || bi('حدث خطأ أثناء تسجيل الإهلاك', 'Error processing write-off'));
+    } finally {
+      setIsSubmittingExpired(false);
+    }
+  };
+
+  const kpiCards: Array<{
+    key: ExpiryFilterType;
+    label: string;
+    value: number;
+    accentColor: string;
+    icon: typeof Package;
+  }> = [
+      { key: 'all', label: t('inv.totalBatches'), value: batches.length, accentColor: 'var(--color-primary)', icon: Package },
+      { key: 'valid', label: t('inv.validBatches'), value: validCount, accentColor: 'var(--color-success-text)', icon: CheckCircle2 },
+      { key: 'near', label: t('inv.nearExpiry'), value: expiringNearCount, accentColor: 'var(--badge-warn-text)', icon: Calendar },
+      { key: 'expired', label: t('inv.expired'), value: expiredCount, accentColor: 'var(--color-danger-text)', icon: AlertTriangle },
+    ];
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
-      {/* بطاقات المؤشرات العلوية */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
-        <div
-          className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
-        >
-          <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>إجمالي التشغيلات المسجلة</div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
-            {batches.length}
-          </div>
-        </div>
-
-        <div
-          className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
-        >
-          <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>تشغيلات صالحة وبعيدة</div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: '#10B981', marginTop: 4 }}>
-            {validCount}
-          </div>
-        </div>
-
-        <div
-          className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
-        >
-          <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>أوشكت على الانتهاء (&lt;45 يوم)</div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: '#F59E0B', marginTop: 4 }}>
-            {expiringNearCount}
-          </div>
-        </div>
-
-        <div
-          className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
-        >
-          <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>منتهية الصلاحية (ممنوع البيع)</div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: '#EF4444', marginTop: 4 }}>
-            {expiredCount}
-          </div>
-        </div>
+    <div className="resp-screen-root" style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '100%' }}>
+      {/* مؤشرات المخزون والصلاحية التفاعلية */}
+      <div className="resp-grid-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          const active = expiryFilter === card.key && activeSubTab === 'batches';
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => {
+                sounds.playClick();
+                setActiveSubTab('batches');
+                setExpiryFilter(card.key);
+              }}
+              className="glass-card"
+              style={{
+                padding: '14px 16px',
+                textAlign: 'start',
+                cursor: 'pointer',
+                border: active ? `1.5px solid ${card.accentColor}` : '1px solid var(--border-light)',
+                backgroundColor: 'var(--bg-surface)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>{card.label}</div>
+                <div className="num-stat" style={{ fontSize: 24, fontWeight: 800, color: card.accentColor, marginTop: 4 }}>
+                  {card.value}
+                </div>
+              </div>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  backgroundColor: 'var(--bg-surface-soft)',
+                  border: '1px solid var(--border-light)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: card.accentColor,
+                }}
+              >
+                <Icon size={19} />
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      {/* شريط التبويبات الفرعية والبحث */}
+      {/* شريط التبويبات والبحث */}
       <div
         className="glass-card"
         style={{
-          padding: '12px 18px',
+          padding: '10px 14px',
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', gap: 6, backgroundColor: '#0B0E14', padding: 4, borderRadius: 10, border: '1px solid #262E3D' }}>
-          <button
-            type="button"
-            onClick={() => {
-              sounds.playClick();
-              setActiveSubTab('batches');
-            }}
-            style={{
-              padding: '8px 16px',
-              borderRadius: 8,
-              border: 'none',
-              background: activeSubTab === 'batches' ? '#FFB800' : 'transparent',
-              fontWeight: activeSubTab === 'batches' ? 700 : 600,
-              color: activeSubTab === 'batches' ? '#0B0E14' : '#94A3B8',
-              cursor: 'pointer',
-              fontSize: 13,
-              boxShadow: activeSubTab === 'batches' ? '0 2px 8px rgba(255, 184, 0, 0.3)' : 'none',
-              transition: 'all 0.2s ease',
-            }}
+        <div style={{ display: 'flex', gap: 6 }}>
+          <Button
+            variant={activeSubTab === 'batches' ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setActiveSubTab('batches')}
           >
-            التشغيلات والصلاحية (FEFO)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              sounds.playClick();
-              setActiveSubTab('movements');
-            }}
-            style={{
-              padding: '8px 16px',
-              borderRadius: 8,
-              border: 'none',
-              background: activeSubTab === 'movements' ? '#FFB800' : 'transparent',
-              fontWeight: activeSubTab === 'movements' ? 700 : 600,
-              color: activeSubTab === 'movements' ? '#0B0E14' : '#94A3B8',
-              cursor: 'pointer',
-              fontSize: 13,
-              boxShadow: activeSubTab === 'movements' ? '0 2px 8px rgba(255, 184, 0, 0.3)' : 'none',
-              transition: 'all 0.2s ease',
-            }}
+            <Package size={15} />
+            <span>{t('inv.tabBatches')}</span>
+          </Button>
+          <Button
+            variant={activeSubTab === 'movements' ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setActiveSubTab('movements')}
           >
-            سجل حركات المخزون
-          </button>
+            <History size={15} />
+            <span>{t('inv.tabMovements')}</span>
+          </Button>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <div style={{ width: 280 }}>
-            <Input
-              placeholder="بحث برقم التشغيلة أو اسم المنتج..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              icon={<Search size={15} />}
-            />
-          </div>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              sounds.playClick();
-              fetchInventoryData();
-              toastSuccess('تم تحديث بيانات المخزون');
-            }}
-            style={{ height: 40 }}
-          >
-            <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
-            <span>تحديث</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, maxWidth: 460 }}>
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t('inv.searchPlaceholder')}
+            icon={<Search size={15} />}
+          />
+          <Button variant="secondary" size="sm" onClick={fetchInventoryData} isLoading={isLoading}>
+            <RefreshCw size={14} />
+            <span>{t('inv.refresh')}</span>
           </Button>
         </div>
       </div>
 
-      {/* محتوى الجداول */}
-      <div
-        className="glass-card"
-        style={{
-          flex: 1,
-          padding: 0,
-          overflow: 'hidden',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {activeSubTab === 'batches' && (
-          <div style={{ overflowY: 'auto', flex: 1 }}>
-            {filteredBatches.length === 0 ? (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 48,
-                  gap: 12,
-                  color: '#94A3B8',
-                }}
-              >
-                <Package size={42} style={{ color: '#FFB800', opacity: 0.7 }} />
-                <div style={{ fontSize: 16, fontWeight: 700, color: '#F8FAFC' }}>لا توجد دفعات أو تشغيلات مخزون مسجلة بعد</div>
-                <div style={{ fontSize: 13, color: '#94A3B8' }}>
-                  عند إضافة منتجات برصيد مخزون أو توريد فواتير مشتريات، ستظهر تشغيلات FEFO هنا
-                </div>
-              </div>
-            ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
-                <thead>
-                  <tr style={{ background: '#1C222D', borderBottom: '1.5px solid #262E3D' }}>
-                    <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>#</th>
-                    <th style={{ width: '16%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>رقم التشغيلة (Batch)</th>
-                    <th style={{ width: '30%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>اسم المنتج / الصنف</th>
-                    <th style={{ width: '16%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>تاريخ الصلاحية</th>
-                    <th style={{ width: '14%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>الكمية المتبقية</th>
-                    <th style={{ width: '18%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>حالة الصلاحية (FEFO)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredBatches.map((b, idx) => {
-                    const isExp = b.daysRemaining <= 0;
-                    const isNear = b.daysRemaining > 0 && b.daysRemaining <= 45;
-
-                    return (
-                      <tr
-                        key={b.id}
-                        style={{
-                          borderBottom: '1px solid #262E3D',
-                          backgroundColor: isExp ? 'rgba(239, 68, 68, 0.12)' : isNear ? 'rgba(245, 158, 11, 0.1)' : 'transparent',
-                        }}
-                      >
-                        <td style={{ padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>
-                          {idx + 1}
-                        </td>
-
-                        <td style={{ padding: '12px 16px' }}>
-                          <span
-                            style={{
-                              fontFamily: 'monospace',
-                              fontWeight: 700,
-                              backgroundColor: '#0B0E14',
-                              color: '#FFB800',
-                              border: '1px solid #262E3D',
-                              padding: '3px 8px',
-                              borderRadius: 6,
-                              fontSize: 12,
-                            }}
+      {/* الجدول الرئيسي */}
+      <div className="table-container" style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        {activeSubTab === 'batches' ? (
+          <table>
+            <thead>
+              <tr>
+                <th>{bi('الصنف / الدواء', 'Product')}</th>
+                <th>{bi('رقم التشغيلة', 'Batch No')}</th>
+                <th>{bi('الباركود', 'Barcode')}</th>
+                <th>{bi('تاريخ الصلاحية', 'Expiry Date')}</th>
+                <th>{t('common.status')}</th>
+                <th>{t('common.qty')}</th>
+                <th>{t('common.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredBatches.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                    {bi('لا توجد دفعات مطابقة للفلتر الحالي', 'No batches match the current filter')}
+                  </td>
+                </tr>
+              ) : (
+                filteredBatches.map((b) => {
+                  const isExpired = b.daysRemaining <= 0;
+                  const isNear = b.daysRemaining > 0 && b.daysRemaining <= 45;
+                  return (
+                    <tr key={b.id}>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{b.productName}</div>
+                        {b.variantName && b.variantName !== 'الافتراضي' && (
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{b.variantName}</div>
+                        )}
+                      </td>
+                      <td className="font-mono" style={{ fontSize: 12.5 }}>{b.batchNumber}</td>
+                      <td className="font-mono" style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{b.barcode}</td>
+                      <td className="font-mono" style={{ fontSize: 12.5 }}>
+                        {b.expiryDate || t('inv.noExpiry')}
+                      </td>
+                      <td>
+                        {!b.expiryDate ? (
+                          <span className="badge badge-neutral">{t('inv.noExpiry')}</span>
+                        ) : isExpired ? (
+                          <span className="badge badge-danger">{t('inv.expiredLabel')}</span>
+                        ) : isNear ? (
+                          <span className="badge badge-warn">{t('inv.daysLeft', { days: b.daysRemaining })}</span>
+                        ) : (
+                          <span className="badge badge-success">{t('inv.daysLeft', { days: b.daysRemaining })}</span>
+                        )}
+                      </td>
+                      <td className="num-stat" style={{ fontWeight: 700 }}>{b.qty}</td>
+                      <td>
+                        {b.qty > 0 && (
+                          <Button
+                            variant={isExpired ? 'danger-outline' : 'secondary'}
+                            size="sm"
+                            onClick={() => openWriteOffModal(b)}
                           >
-                            {b.batchNumber}
-                          </span>
-                        </td>
-
-                        <td style={{ padding: '12px 16px' }}>
-                          <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: 14 }}>
-                            {b.productName}
-                          </div>
-                          {b.variantName && (
-                            <div style={{ fontSize: 12, color: '#94A3B8' }}>{b.variantName}</div>
-                          )}
-                        </td>
-
-                        <td style={{ padding: '12px 16px', fontSize: 13 }}>
-                          <div style={{ fontWeight: 600, color: '#F8FAFC' }}>{b.expiryDate}</div>
-                          <div style={{ fontSize: 12, color: '#94A3B8' }}>
-                            {b.daysRemaining >= 9000
-                              ? 'صلاحية مفتوحة'
-                              : isExp
-                              ? `منتهية منذ ${Math.abs(b.daysRemaining)} يوم`
-                              : `متبقي ${b.daysRemaining} يوم`}
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '12px 16px', textAlign: 'center', fontWeight: 800, fontSize: 15, color: '#F8FAFC' }}>
-                          {b.qty} قطعة
-                        </td>
-
-                        <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                          {isExp ? (
-                            <span className="badge badge-danger">منتهية الصلاحية</span>
-                          ) : isNear ? (
-                            <span className="badge badge-warn">تنبيه: تنتهي قريباً</span>
-                          ) : (
-                            <span className="badge badge-success">صالحة ونشطة</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-
-        {activeSubTab === 'movements' && (
-          <div style={{ overflowY: 'auto', flex: 1 }}>
-            {filteredMovements.length === 0 ? (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 48,
-                  gap: 12,
-                  color: '#94A3B8',
-                }}
-              >
-                <History size={42} style={{ color: '#FFB800', opacity: 0.7 }} />
-                <div style={{ fontSize: 16, fontWeight: 700, color: '#F8FAFC' }}>لا توجد حركات مخزون مسجلة بعد</div>
-                <div style={{ fontSize: 13, color: '#94A3B8' }}>
-                  يتم تسجيل كل إضافة، مبيعات، أو تعديل في سجل تتبعي معتمد تلقائياً
-                </div>
-              </div>
-            ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
-                <thead>
-                  <tr style={{ background: '#1C222D', borderBottom: '1.5px solid #262E3D' }}>
-                    <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>#</th>
-                    <th style={{ width: '18%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>التاريخ والوقت</th>
-                    <th style={{ width: '28%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>المنتج</th>
-                    <th style={{ width: '16%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>نوع الحركة</th>
-                    <th style={{ width: '14%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>الكمية</th>
-                    <th style={{ width: '18%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>السبب / الملاحظات</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredMovements.map((m, idx) => (
-                    <tr key={m.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                      <td style={{ padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>
-                        {idx + 1}
-                      </td>
-                      <td style={{ padding: '12px 16px', fontSize: 13, color: '#94A3B8' }}>
-                        {m.date}
-                      </td>
-                      <td style={{ padding: '12px 16px', fontWeight: 700, color: '#F8FAFC' }}>
-                        {m.productName}
-                      </td>
-                      <td style={{ padding: '12px 16px' }}>
-                        <span
-                          className={`badge ${
-                            m.qtyChange > 0 ? 'badge-success' : 'badge-neutral'
-                          }`}
-                        >
-                          {m.type}
-                        </span>
-                      </td>
-                      <td
-                        style={{
-                          padding: '12px 16px',
-                          textAlign: 'center',
-                          fontWeight: 800,
-                          fontSize: 15,
-                          color: m.qtyChange > 0 ? '#10B981' : '#EF4444',
-                        }}
-                      >
-                        {m.qtyChange > 0 ? `+${m.qtyChange}` : m.qtyChange}
-                      </td>
-                      <td style={{ padding: '12px 16px', fontSize: 13, color: '#CBD5E1' }}>
-                        {m.reason}
+                            <Trash2 size={13} />
+                            <span>{t('inv.writeOff')}</span>
+                          </Button>
+                        )}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>{bi('الصنف', 'Product')}</th>
+                <th>{bi('نوع الحركة', 'Movement Type')}</th>
+                <th>{t('common.qty')}</th>
+                <th>{bi('الملاحظة', 'Note')}</th>
+                <th>{bi('بواسطة', 'By')}</th>
+                <th>{t('common.date')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredMovements.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                    {bi('لا توجد حركات مخزون مسجلة بعد', 'No stock movements recorded yet')}
+                  </td>
+                </tr>
+              ) : (
+                filteredMovements.map((m) => (
+                  <tr key={m.id}>
+                    <td style={{ fontWeight: 600 }}>{m.productName}</td>
+                    <td>
+                      <span className={m.qtyChange > 0 ? 'badge badge-success' : 'badge badge-warn'}>
+                        {m.type}
+                      </span>
+                    </td>
+                    <td
+                      className="num-stat"
+                      style={{
+                        fontWeight: 700,
+                        color: m.qtyChange > 0 ? 'var(--color-success-text)' : 'var(--color-danger-text)',
+                        direction: 'ltr',
+                      }}
+                    >
+                      {m.qtyChange > 0 ? `+${m.qtyChange}` : m.qtyChange}
+                    </td>
+                    <td style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>{m.reason}</td>
+                    <td style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>{m.actor}</td>
+                    <td style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                      {language === 'en' ? m.date : formatDateTimeArabic(m.date)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         )}
       </div>
+
+      {/* مودال تسجيل إهلاك دفعة */}
+      <Modal
+        isOpen={!!expiredModalBatch}
+        onClose={() => setExpiredModalBatch(null)}
+        title={t('inv.writeOffTitle')}
+        width={460}
+        icon={<GlassIcon icon={Trash2} size="sm" variant="danger" />}
+      >
+        {expiredModalBatch && (
+          <form onSubmit={handleConfirmMarkExpired} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: 9,
+                backgroundColor: 'var(--bg-surface-soft)',
+                border: '1px solid var(--border-light)',
+                fontSize: 13,
+              }}
+            >
+              <div style={{ fontWeight: 700 }}>{expiredModalBatch.productName}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                {bi('التشغيلة:', 'Batch:')} {expiredModalBatch.batchNumber} · {bi('المتاح:', 'Available:')} {expiredModalBatch.qty}
+              </div>
+            </div>
+
+            <Input
+              label={t('inv.writeOffQty')}
+              type="number"
+              min="1"
+              max={expiredModalBatch.qty}
+              value={expiredQtyStr}
+              onChange={(e) => setExpiredQtyStr(e.target.value)}
+              required
+            />
+
+            <Input
+              label={t('inv.writeOffNote')}
+              value={expiredNote}
+              onChange={(e) => setExpiredNote(e.target.value)}
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 8 }}>
+              <Button type="button" variant="secondary" onClick={() => setExpiredModalBatch(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" variant="danger" isLoading={isSubmittingExpired}>
+                {t('inv.confirmWriteOff')}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

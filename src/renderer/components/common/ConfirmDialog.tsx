@@ -65,8 +65,8 @@ export function ConfirmDialog({
           width: '100%',
           maxWidth: 440,
           padding: 24,
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           borderRadius: 16,
           boxShadow: '0 25px 60px rgba(0, 0, 0, 0.6)',
           fontFamily: 'var(--font-family)',
@@ -81,7 +81,7 @@ export function ConfirmDialog({
             glow
           />
           <div style={{ flex: 1 }}>
-            <h3 style={{ fontSize: 18, fontWeight: 800, color: '#F8FAFC' }}>{title}</h3>
+            <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-main)' }}>{title}</h3>
           </div>
           <button
             type="button"
@@ -90,7 +90,7 @@ export function ConfirmDialog({
               background: 'none',
               border: 'none',
               cursor: 'pointer',
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               padding: 4,
             }}
           >
@@ -98,7 +98,7 @@ export function ConfirmDialog({
           </button>
         </div>
 
-        <p style={{ fontSize: 14, color: '#CBD5E1', lineHeight: 1.6, marginBottom: 24 }}>
+        <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: 24 }}>
           {message}
         </p>
 

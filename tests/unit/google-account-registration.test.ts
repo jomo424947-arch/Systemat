@@ -31,7 +31,7 @@ describe('نظام التسجيل والترخيص بحساب جوجل (Google A
     expect(status.customerName).toBe('سنتر الأمل للموبايل');
     expect(status.licenseId).toBe('lic-uuid-9999');
     expect(status.machineId).toBeDefined();
-    expect(status.machineId.startsWith('JKR-')).toBe(true);
+    expect(status.machineId.startsWith('SYS-')).toBe(true);
   });
 
   test('فشل التهيئة في حال عدم تقديم حساب جوجل أو ترخيص', async () => {

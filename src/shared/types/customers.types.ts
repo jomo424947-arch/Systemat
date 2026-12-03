@@ -42,9 +42,9 @@ export interface CustomerPayment {
 }
 
 export interface CustomerStatementEntry {
-  type: 'sale' | 'payment' | 'return';
+  type: 'opening_balance' | 'sale' | 'payment' | 'return';
   date: string;
-  debit: number; // مدين (فاتورة بيع آجل)
+  debit: number; // مدين (فاتورة بيع آجل أو رصيد افتتاحي)
   credit: number; // دائن (سداد أو مرتجع رصيد)
   balance_after?: number;
   description: string;

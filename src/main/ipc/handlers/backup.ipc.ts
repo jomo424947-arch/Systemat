@@ -1,52 +1,58 @@
 /**
- * معالجات IPC للنسخ الاحتياطي والاسترجاع وإدارة المخاطر
+ * معالجات IPC للنسخ الاحتياطي والاسترجاع وإدارة المخاطر (محمية بالصلاحيات والتحقق الإلزامي)
  */
 
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../../shared/constants/ipc-channels';
 import { PERMISSIONS } from '../../../shared/constants/permissions';
 import { backupService } from '../../services/backup.service';
-import { rbacService } from '../../services/rbac.service';
-import { sessionService } from '../../services/session.service';
 import { authService } from '../../services/auth.service';
+import { requireAuthAndPermission } from '../security-guard';
 
 export function registerBackupIpcHandlers(): void {
   // إنشاء نسخة احتياطية (المدير أو المالك)
   ipcMain.handle(IPC_CHANNELS.BACKUP_CREATE, async (_event, destPath?: string) => {
     try {
-      const auth = rbacService.authorize(PERMISSIONS.BACKUP_CREATE);
-      if (!auth.allowed) {
-        throw new Error(auth.reason || 'غير مصرح بإنشاء نسخة احتياطية');
-      }
-
-      const userId = sessionService.getCurrentUserId() ?? undefined;
-      const result = await backupService.createBackup(destPath, userId);
+      const actor = requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
+      const result = await backupService.createBackup(destPath, actor.id);
       return { success: true, data: result };
     } catch (err: any) {
       return { success: false, error: err.message };
     }
   });
 
-  // استعادة من نسخة احتياطية (المالك فقط مع تأكيد كلمة المرور)
+  // استعادة من نسخة احتياطية (المالك فقط مع تحقق إلزامي بكلمة المرور أو رمز PIN)
   ipcMain.handle(
     IPC_CHANNELS.BACKUP_RESTORE,
-    async (_event, { backupFilePath, ownerPassword }: { backupFilePath: string; ownerPassword?: string }) => {
+    async (
+      _event,
+      payload: { backupFilePath: string; ownerPassword?: string; ownerPin?: string }
+    ) => {
       try {
-        const auth = rbacService.authorize(PERMISSIONS.BACKUP_RESTORE);
-        if (!auth.allowed) {
-          throw new Error(auth.reason || 'استعادة البيانات مقتصرة على مالك النظام فقط');
+        const actor = requireAuthAndPermission(PERMISSIONS.BACKUP_RESTORE, {
+          allowedRoles: ['owner'],
+        });
+
+        const ownerPassword = payload?.ownerPassword?.trim();
+        const ownerPin = payload?.ownerPin?.trim();
+
+        if (!ownerPassword && !ownerPin) {
+          throw new Error(
+            'يرجى إدخال كلمة مرور المالك أو رمز PIN الخاص بك لتأكيد استعادة النسخة الاحتياطية'
+          );
         }
 
-        const currentUser = sessionService.getCurrentUser();
-        if (currentUser && ownerPassword) {
-          const verified = await authService.loginWithPasswordDetailed(currentUser.username, ownerPassword);
-          if (!verified.success) {
-            throw new Error('كلمة مرور المالك غير صحيحة، تم إلغاء الاستعادة لحماية البيانات');
-          }
+        const verified = authService.verifyOwnerCredential(actor.id, {
+          password: ownerPassword,
+          pin: ownerPin,
+        });
+        if (!verified) {
+          throw new Error(
+            'بيانات التحقق (كلمة المرور أو رمز PIN) غير صحيحة، تم إلغاء الاستعادة لحماية البيانات'
+          );
         }
 
-        const userId = sessionService.getCurrentUserId() ?? undefined;
-        const ok = await backupService.restoreBackup(backupFilePath, userId);
+        const ok = await backupService.restoreBackup(payload.backupFilePath, actor.id);
         return { success: true, data: { restored: ok } };
       } catch (err: any) {
         return { success: false, error: err.message };
@@ -57,6 +63,7 @@ export function registerBackupIpcHandlers(): void {
   // عرض قائمة النسخ الاحتياطية المتوفرة
   ipcMain.handle(IPC_CHANNELS.BACKUP_LIST, async (_event, backupDir?: string) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
       const list = backupService.listBackups(backupDir);
       return { success: true, data: list };
     } catch (err: any) {
@@ -67,13 +74,8 @@ export function registerBackupIpcHandlers(): void {
   // تصدير لفلاشة USB أو مسار خارجي
   ipcMain.handle(IPC_CHANNELS.BACKUP_EXPORT_USB, async (_event, targetPath: string) => {
     try {
-      const auth = rbacService.authorize(PERMISSIONS.BACKUP_CREATE);
-      if (!auth.allowed) {
-        throw new Error(auth.reason || 'غير مصرح بتصدير نسخة احتياطية');
-      }
-
-      const userId = sessionService.getCurrentUserId() ?? undefined;
-      const result = await backupService.exportToPath(targetPath, userId);
+      const actor = requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
+      const result = await backupService.exportToPath(targetPath, actor.id);
       return { success: true, data: result };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -83,6 +85,7 @@ export function registerBackupIpcHandlers(): void {
   // التحقق من سلامة قاعدة البيانات
   ipcMain.handle(IPC_CHANNELS.BACKUP_VERIFY_INTEGRITY, async () => {
     try {
+      requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
       const result = backupService.verifyIntegrity();
       return { success: true, data: result };
     } catch (err: any) {
@@ -90,14 +93,10 @@ export function registerBackupIpcHandlers(): void {
     }
   });
 
-  // تنفيذ تدوير النسخ وحذف الأقدم من 30 يوماً
+  // تنفيذ تدوير النسخ وحذف الأقدم من فترة الاحتفاظ
   ipcMain.handle(IPC_CHANNELS.BACKUP_ROTATE, async (_event, maxAgeDays?: number) => {
     try {
-      const auth = rbacService.authorize(PERMISSIONS.BACKUP_CREATE);
-      if (!auth.allowed) {
-        throw new Error(auth.reason || 'غير مصرح بإجراء تدوير النسخ');
-      }
-
+      requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
       const result = backupService.rotateBackups(maxAgeDays ?? 30);
       return { success: true, data: result };
     } catch (err: any) {
@@ -108,6 +107,7 @@ export function registerBackupIpcHandlers(): void {
   // جلب ملخص وحالة جدولة النسخ الاحتياطي
   ipcMain.handle(IPC_CHANNELS.BACKUP_SCHEDULE_STATUS, async () => {
     try {
+      requireAuthAndPermission(PERMISSIONS.BACKUP_CREATE);
       const status = backupService.getBackupScheduleStatus();
       return { success: true, data: status };
     } catch (err: any) {

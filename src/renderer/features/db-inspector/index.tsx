@@ -232,9 +232,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
         gap: 18,
         padding: '24px 32px',
         overflowY: 'auto',
-        backgroundColor: '#F8FAFC',
-        color: '#1E293B',
-        direction: 'rtl',
+        backgroundColor: 'var(--bg-app)',
+        color: 'var(--text-main)',
       }}
     >
       {/* 1. ترويسة الصفحة وأزرار التحكم الرئيسية */}
@@ -245,8 +244,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 16,
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           padding: '20px 24px',
           borderRadius: 16,
           boxShadow: 'none',
@@ -258,21 +257,21 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               width: 52,
               height: 52,
               borderRadius: 14,
-              background: 'linear-gradient(135deg, #FFB800 0%, #FFA800 100%)',
+              background: 'var(--color-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 8px 16px -4px rgba(255, 184, 0, 0.35)',
-              color: '#0B0E14',
+              boxShadow: '0 8px 16px -4px var(--border-accent)',
+              color: 'var(--bg-app)',
             }}
           >
             <Database size={26} />
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: '#F8FAFC' }}>
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--text-main)' }}>
               مستكشف وفاحص قواعد البيانات SQLite
             </h1>
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#94A3B8' }}>
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
               رفع واستعراض محتويات أي ملف قاعدة بيانات أو نسخة احتياطية (.db) في وضع القراءة الآمن (المسجلين، الأرقام،
               والعمليات)
             </p>
@@ -285,15 +284,15 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             disabled={isLoading}
             variant="primary"
             style={{
-              background: 'linear-gradient(135deg, #FFB800 0%, #FFA800 100%)',
-              color: '#0B0E14',
+              background: 'var(--color-primary)',
+              color: 'var(--bg-app)',
               fontWeight: 800,
               display: 'flex',
               alignItems: 'center',
               gap: 8,
               padding: '10px 18px',
               borderRadius: 10,
-              boxShadow: '0 6px 14px -3px rgba(255, 184, 0, 0.35)',
+              boxShadow: '0 6px 14px -3px var(--border-accent)',
             }}
           >
             <FolderOpen size={18} />
@@ -328,7 +327,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 padding: '10px 16px',
                 borderRadius: 10,
                 fontWeight: 600,
-                borderColor: '#CBD5E1',
+                borderColor: 'var(--text-secondary)',
               }}
             >
               <Download size={17} />
@@ -342,10 +341,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
       {backups.length > 0 && (
         <div
           style={{
-            backgroundColor: '#161B22',
+            backgroundColor: 'var(--bg-surface)',
             borderRadius: 14,
             padding: '14px 20px',
-            border: '1px solid #262E3D',
+            border: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
             gap: 14,
@@ -359,11 +358,11 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               gap: 6,
               fontSize: 13,
               fontWeight: 700,
-              color: '#CBD5E1',
+              color: 'var(--text-secondary)',
               whiteSpace: 'nowrap',
             }}
           >
-            <Layers size={17} color="#FFB800" />
+            <Layers size={17} color="var(--color-primary)" />
             <span>نسخ احتياطية متوفرة:</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, overflowX: 'auto' }}>
@@ -377,9 +376,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   gap: 8,
                   padding: '6px 12px',
                   borderRadius: 8,
-                  border: data?.meta.filePath === b.filePath ? '1.5px solid #FFB800' : '1px solid #262E3D',
-                  backgroundColor: data?.meta.filePath === b.filePath ? 'rgba(255, 184, 0, 0.12)' : '#0B0E14',
-                  color: data?.meta.filePath === b.filePath ? '#FFB800' : '#CBD5E1',
+                  border: data?.meta.filePath === b.filePath ? '1.5px solid var(--color-primary)' : '1px solid var(--border-light)',
+                  backgroundColor: data?.meta.filePath === b.filePath ? 'var(--color-primary-light)' : 'var(--bg-app)',
+                  color: data?.meta.filePath === b.filePath ? 'var(--color-primary)' : 'var(--text-secondary)',
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -388,7 +387,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 }}
               >
                 <span>{b.fileName}</span>
-                <span style={{ fontSize: 11, color: '#94A3B8' }}>({b.fileSizeFormatted})</span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({b.fileSizeFormatted})</span>
               </button>
             ))}
           </div>
@@ -399,10 +398,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
       {data && (
         <div
           style={{
-            backgroundColor: '#161B22',
+            backgroundColor: 'var(--bg-surface)',
             borderRadius: 16,
             padding: '18px 24px',
-            border: '1px solid #262E3D',
+            border: '1px solid var(--border-light)',
             boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)',
             display: 'flex',
             flexWrap: 'wrap',
@@ -428,7 +427,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 16, fontWeight: 800, color: '#F8FAFC' }}>{data.meta.fileName}</span>
+                <span style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-main)' }}>{data.meta.fileName}</span>
                 <span
                   style={{
                     fontSize: 11,
@@ -448,34 +447,34 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                       fontWeight: 700,
                       padding: '2px 8px',
                       borderRadius: 6,
-                      backgroundColor: '#1C222D',
-                      color: '#FFB800',
-                      border: '1px solid #262E3D',
+                      backgroundColor: 'var(--bg-surface-soft)',
+                      color: 'var(--color-primary)',
+                      border: '1px solid var(--border-light)',
                     }}
                   >
                     مخطط V{data.meta.schemaVersion}
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: 12, color: '#94A3B8', marginTop: 4, wordBreak: 'break-all' }}>
-                المسار: <code style={{ backgroundColor: '#0B0E14', padding: '2px 6px', borderRadius: 4, color: '#FFB800', border: '1px solid #262E3D' }}>{data.meta.filePath}</code>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, wordBreak: 'break-all' }}>
+                المسار: <code style={{ backgroundColor: 'var(--bg-app)', padding: '2px 6px', borderRadius: 4, color: 'var(--color-primary)', border: '1px solid var(--border-light)' }}>{data.meta.filePath}</code>
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 20, fontSize: 13, color: '#CBD5E1' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 20, fontSize: 13, color: 'var(--text-secondary)' }}>
             <div>
-              حجم الملف: <strong style={{ color: '#F8FAFC' }}>{data.meta.fileSizeFormatted}</strong>
+              حجم الملف: <strong style={{ color: 'var(--text-main)' }}>{data.meta.fileSizeFormatted}</strong>
             </div>
-            <div style={{ width: 1, height: 24, backgroundColor: '#262E3D' }} />
+            <div style={{ width: 1, height: 24, backgroundColor: 'var(--border-light)' }} />
             <div>
-              المتجر: <strong style={{ color: '#FFB800' }}>{data.meta.storeName || 'موبيكس'}</strong>
+              المتجر: <strong style={{ color: 'var(--color-primary)' }}>{data.meta.storeName || 'سيستمات'}</strong>
             </div>
             {data.meta.storePhone && (
               <>
-                <div style={{ width: 1, height: 24, backgroundColor: '#262E3D' }} />
+                <div style={{ width: 1, height: 24, backgroundColor: 'var(--border-light)' }} />
                 <div>
-                  هاتف المتجر: <strong style={{ color: '#F8FAFC' }}>{data.meta.storePhone}</strong>
+                  هاتف المتجر: <strong style={{ color: 'var(--text-main)' }}>{data.meta.storePhone}</strong>
                 </div>
               </>
             )}
@@ -496,8 +495,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           <div
             onClick={() => setActiveTab('users')}
             style={{
-              backgroundColor: activeTab === 'users' ? '#1C222D' : '#161B22',
-              borderColor: activeTab === 'users' ? '#FFB800' : '#262E3D',
+              backgroundColor: activeTab === 'users' ? 'var(--bg-surface-soft)' : 'var(--bg-surface)',
+              borderColor: activeTab === 'users' ? 'var(--color-primary)' : 'var(--border-light)',
               borderWidth: 1.5,
               borderStyle: 'solid',
               borderRadius: 14,
@@ -507,12 +506,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              boxShadow: activeTab === 'users' ? '0 0 14px rgba(255, 184, 0, 0.2)' : 'none',
+              boxShadow: activeTab === 'users' ? '0 0 14px var(--color-primary-light)' : 'none',
             }}
           >
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#CBD5E1' }}>المستخدمين المسجلين</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>المستخدمين المسجلين</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
                 {data.kpis.totalUsers}
               </div>
             </div>
@@ -521,8 +520,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 width: 42,
                 height: 42,
                 borderRadius: 10,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                color: '#FFB800',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -536,8 +535,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           <div
             onClick={() => setActiveTab('contacts')}
             style={{
-              backgroundColor: activeTab === 'contacts' ? '#1C222D' : '#161B22',
-              borderColor: activeTab === 'contacts' ? '#FFB800' : '#262E3D',
+              backgroundColor: activeTab === 'contacts' ? 'var(--bg-surface-soft)' : 'var(--bg-surface)',
+              borderColor: activeTab === 'contacts' ? 'var(--color-primary)' : 'var(--border-light)',
               borderWidth: 1.5,
               borderStyle: 'solid',
               borderRadius: 14,
@@ -547,11 +546,11 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              boxShadow: activeTab === 'contacts' ? '0 0 14px rgba(255, 184, 0, 0.2)' : 'none',
+              boxShadow: activeTab === 'contacts' ? '0 0 14px var(--color-primary-light)' : 'none',
             }}
           >
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#CBD5E1' }}>الأرقام والتواصل</div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>الأرقام والتواصل</div>
               <div style={{ fontSize: 24, fontWeight: 800, color: '#34D399', marginTop: 4 }}>
                 {data.contacts.length}
               </div>
@@ -576,8 +575,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           <div
             onClick={() => setActiveTab('sales')}
             style={{
-              backgroundColor: activeTab === 'sales' ? '#1C222D' : '#161B22',
-              borderColor: activeTab === 'sales' ? '#FFB800' : '#262E3D',
+              backgroundColor: activeTab === 'sales' ? 'var(--bg-surface-soft)' : 'var(--bg-surface)',
+              borderColor: activeTab === 'sales' ? 'var(--color-primary)' : 'var(--border-light)',
               borderWidth: 1.5,
               borderStyle: 'solid',
               borderRadius: 14,
@@ -587,12 +586,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              boxShadow: activeTab === 'sales' ? '0 0 14px rgba(255, 184, 0, 0.2)' : 'none',
+              boxShadow: activeTab === 'sales' ? '0 0 14px var(--color-primary-light)' : 'none',
             }}
           >
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#CBD5E1' }}>عمليات وفواتير البيع</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>عمليات وفواتير البيع</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
                 {data.kpis.totalSalesCount}
               </div>
             </div>
@@ -601,8 +600,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 width: 42,
                 height: 42,
                 borderRadius: 10,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                color: '#FFB800',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -616,8 +615,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           <div
             onClick={() => setActiveTab('sales')}
             style={{
-              backgroundColor: '#161B22',
-              borderColor: '#262E3D',
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-light)',
               borderWidth: 1,
               borderStyle: 'solid',
               borderRadius: 14,
@@ -629,9 +628,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             }}
           >
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#CBD5E1' }}>إجمالي المبيعات المحققة</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
-                {data.kpis.totalRevenueEgp.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500, color: '#CBD5E1' }}>ج.م</span>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>إجمالي المبيعات المحققة</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
+                {data.kpis.totalRevenueEgp.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' }}>ج.م</span>
               </div>
             </div>
             <div
@@ -639,8 +638,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 width: 42,
                 height: 42,
                 borderRadius: 10,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                color: '#FFB800',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -654,8 +653,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           <div
             onClick={() => setActiveTab('products')}
             style={{
-              backgroundColor: activeTab === 'products' ? '#1C222D' : '#161B22',
-              borderColor: activeTab === 'products' ? '#FFB800' : '#262E3D',
+              backgroundColor: activeTab === 'products' ? 'var(--bg-surface-soft)' : 'var(--bg-surface)',
+              borderColor: activeTab === 'products' ? 'var(--color-primary)' : 'var(--border-light)',
               borderWidth: 1.5,
               borderStyle: 'solid',
               borderRadius: 14,
@@ -665,12 +664,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              boxShadow: activeTab === 'products' ? '0 0 14px rgba(255, 184, 0, 0.2)' : 'none',
+              boxShadow: activeTab === 'products' ? '0 0 14px var(--color-primary-light)' : 'none',
             }}
           >
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#CBD5E1' }}>المنتجات والأصناف</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>المنتجات والأصناف</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
                 {data.kpis.totalProducts}
               </div>
             </div>
@@ -679,8 +678,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 width: 42,
                 height: 42,
                 borderRadius: 10,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                color: '#FFB800',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -694,8 +693,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           <div
             onClick={() => setActiveTab('shifts')}
             style={{
-              backgroundColor: activeTab === 'shifts' ? '#1C222D' : '#161B22',
-              borderColor: activeTab === 'shifts' ? '#FFB800' : '#262E3D',
+              backgroundColor: activeTab === 'shifts' ? 'var(--bg-surface-soft)' : 'var(--bg-surface)',
+              borderColor: activeTab === 'shifts' ? 'var(--color-primary)' : 'var(--border-light)',
               borderWidth: 1.5,
               borderStyle: 'solid',
               borderRadius: 14,
@@ -705,12 +704,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              boxShadow: activeTab === 'shifts' ? '0 0 14px rgba(255, 184, 0, 0.2)' : 'none',
+              boxShadow: activeTab === 'shifts' ? '0 0 14px var(--color-primary-light)' : 'none',
             }}
           >
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#CBD5E1' }}>الورديات والخزينة</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>الورديات والخزينة</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
                 {data.kpis.totalShifts}
               </div>
             </div>
@@ -719,8 +718,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 width: 42,
                 height: 42,
                 borderRadius: 10,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                color: '#FFB800',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -734,8 +733,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
           <div
             onClick={() => setActiveTab('audit')}
             style={{
-              backgroundColor: activeTab === 'audit' ? '#1C222D' : '#161B22',
-              borderColor: activeTab === 'audit' ? '#FFB800' : '#262E3D',
+              backgroundColor: activeTab === 'audit' ? 'var(--bg-surface-soft)' : 'var(--bg-surface)',
+              borderColor: activeTab === 'audit' ? 'var(--color-primary)' : 'var(--border-light)',
               borderWidth: 1.5,
               borderStyle: 'solid',
               borderRadius: 14,
@@ -745,12 +744,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              boxShadow: activeTab === 'audit' ? '0 0 14px rgba(255, 184, 0, 0.2)' : 'none',
+              boxShadow: activeTab === 'audit' ? '0 0 14px var(--color-primary-light)' : 'none',
             }}
           >
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#CBD5E1' }}>سجلات الرقابة</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>سجلات الرقابة</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
                 {data.kpis.totalAuditLogs}
               </div>
             </div>
@@ -759,8 +758,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 width: 42,
                 height: 42,
                 borderRadius: 10,
-                backgroundColor: 'rgba(255, 184, 0, 0.12)',
-                color: '#FFB800',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -776,10 +775,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
       {data && (
         <div
           style={{
-            backgroundColor: '#161B22',
+            backgroundColor: 'var(--bg-surface)',
             borderRadius: 16,
             padding: '16px 20px',
-            border: '1px solid #262E3D',
+            border: '1px solid var(--border-light)',
             boxShadow: '0 4px 20px rgba(0, 0, 0, 0.25)',
             display: 'flex',
             flexDirection: 'column',
@@ -793,7 +792,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 14,
-              borderBottom: '1px solid #262E3D',
+              borderBottom: '1px solid var(--border-light)',
               paddingBottom: 14,
             }}
           >
@@ -810,8 +809,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   fontSize: 14,
                   fontWeight: 700,
                   border: 'none',
-                  backgroundColor: activeTab === 'overview' ? '#FFB800' : 'transparent',
-                  color: activeTab === 'overview' ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: activeTab === 'overview' ? 'var(--color-primary)' : 'transparent',
+                  color: activeTab === 'overview' ? 'var(--bg-app)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -831,8 +830,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   fontSize: 14,
                   fontWeight: 700,
                   border: 'none',
-                  backgroundColor: activeTab === 'users' ? '#FFB800' : 'transparent',
-                  color: activeTab === 'users' ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: activeTab === 'users' ? 'var(--color-primary)' : 'transparent',
+                  color: activeTab === 'users' ? 'var(--bg-app)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -852,8 +851,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   fontSize: 14,
                   fontWeight: 700,
                   border: 'none',
-                  backgroundColor: activeTab === 'contacts' ? '#FFB800' : 'transparent',
-                  color: activeTab === 'contacts' ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: activeTab === 'contacts' ? 'var(--color-primary)' : 'transparent',
+                  color: activeTab === 'contacts' ? 'var(--bg-app)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -873,8 +872,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   fontSize: 14,
                   fontWeight: 700,
                   border: 'none',
-                  backgroundColor: activeTab === 'sales' ? '#FFB800' : 'transparent',
-                  color: activeTab === 'sales' ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: activeTab === 'sales' ? 'var(--color-primary)' : 'transparent',
+                  color: activeTab === 'sales' ? 'var(--bg-app)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -894,8 +893,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   fontSize: 14,
                   fontWeight: 700,
                   border: 'none',
-                  backgroundColor: activeTab === 'products' ? '#FFB800' : 'transparent',
-                  color: activeTab === 'products' ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: activeTab === 'products' ? 'var(--color-primary)' : 'transparent',
+                  color: activeTab === 'products' ? 'var(--bg-app)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -915,8 +914,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   fontSize: 14,
                   fontWeight: 700,
                   border: 'none',
-                  backgroundColor: activeTab === 'shifts' ? '#FFB800' : 'transparent',
-                  color: activeTab === 'shifts' ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: activeTab === 'shifts' ? 'var(--color-primary)' : 'transparent',
+                  color: activeTab === 'shifts' ? 'var(--bg-app)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -936,8 +935,8 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   fontSize: 14,
                   fontWeight: 700,
                   border: 'none',
-                  backgroundColor: activeTab === 'audit' ? '#FFB800' : 'transparent',
-                  color: activeTab === 'audit' ? '#0B0E14' : '#CBD5E1',
+                  backgroundColor: activeTab === 'audit' ? 'var(--color-primary)' : 'transparent',
+                  color: activeTab === 'audit' ? 'var(--bg-app)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -952,7 +951,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
               <div style={{ position: 'relative', width: 280 }}>
                 <Search
                   size={17}
-                  color="#FFB800"
+                  color="var(--color-primary)"
                   style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)' }}
                 />
                 <input
@@ -964,12 +963,11 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     width: '100%',
                     padding: '8px 36px 8px 12px',
                     borderRadius: 8,
-                    border: '1px solid #262E3D',
-                    backgroundColor: '#0B0E14',
-                    color: '#F8FAFC',
+                    border: '1px solid var(--border-light)',
+                    backgroundColor: 'var(--bg-app)',
+                    color: 'var(--text-main)',
                     fontSize: 13,
                     outline: 'none',
-                    direction: 'rtl',
                   }}
                 />
               </div>
@@ -985,10 +983,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   {/* ملخص المستخدمين الأحدث */}
                   <div
                     style={{
-                      border: '1px solid #262E3D',
+                      border: '1px solid var(--border-light)',
                       borderRadius: 12,
                       padding: 16,
-                      backgroundColor: '#1C222D',
+                      backgroundColor: 'var(--bg-surface-soft)',
                     }}
                   >
                     <div
@@ -999,7 +997,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         marginBottom: 12,
                       }}
                     >
-                      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#F8FAFC' }}>
+                      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>
                         👥 المستخدمون المسجلون ({data.users.length})
                       </h3>
                       <button
@@ -1007,7 +1005,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: '#FFB800',
+                          color: 'var(--color-primary)',
                           fontWeight: 700,
                           fontSize: 12,
                           cursor: 'pointer',
@@ -1017,7 +1015,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                       </button>
                     </div>
                     {data.users.length === 0 ? (
-                      <div style={{ fontSize: 13, color: '#94A3B8', textAlign: 'center', padding: '20px 0' }}>
+                      <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '20px 0' }}>
                         لا يوجد مستخدمون مسجلون في هذه القاعدة
                       </div>
                     ) : (
@@ -1030,14 +1028,14 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                               alignItems: 'center',
                               justifyContent: 'space-between',
                               padding: '8px 12px',
-                              backgroundColor: '#0B0E14',
+                              backgroundColor: 'var(--bg-app)',
                               borderRadius: 8,
-                              border: '1px solid #262E3D',
+                              border: '1px solid var(--border-light)',
                             }}
                           >
                             <div>
-                              <strong style={{ fontSize: 13, color: '#F8FAFC' }}>{u.displayName}</strong>
-                              <span style={{ fontSize: 12, color: '#94A3B8', marginRight: 6 }}>@{u.username}</span>
+                              <strong style={{ fontSize: 13, color: 'var(--text-main)' }}>{u.displayName}</strong>
+                              <span style={{ fontSize: 12, color: 'var(--text-muted)', marginRight: 6 }}>@{u.username}</span>
                             </div>
                             <span
                               style={{
@@ -1047,17 +1045,17 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                 borderRadius: 6,
                                 backgroundColor:
                                   u.role === 'owner'
-                                    ? 'rgba(255, 184, 0, 0.15)'
+                                    ? 'var(--color-primary-light)'
                                     : u.role === 'manager'
                                       ? 'rgba(56, 189, 248, 0.15)'
                                       : 'rgba(52, 211, 153, 0.15)',
                                 color:
                                   u.role === 'owner'
-                                    ? '#FFB800'
+                                    ? 'var(--color-primary)'
                                     : u.role === 'manager'
                                       ? '#38BDF8'
                                       : '#34D399',
-                                border: '1px solid #262E3D',
+                                border: '1px solid var(--border-light)',
                               }}
                             >
                               {u.roleArabic}
@@ -1071,10 +1069,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   {/* ملخص الأرقام والتواصل */}
                   <div
                     style={{
-                      border: '1px solid #262E3D',
+                      border: '1px solid var(--border-light)',
                       borderRadius: 12,
                       padding: 16,
-                      backgroundColor: '#1C222D',
+                      backgroundColor: 'var(--bg-surface-soft)',
                     }}
                   >
                     <div
@@ -1085,7 +1083,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         marginBottom: 12,
                       }}
                     >
-                      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#F8FAFC' }}>
+                      <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>
                         📞 أحدث أرقام التواصل والعملاء ({data.contacts.length})
                       </h3>
                       <button
@@ -1093,7 +1091,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: '#FFB800',
+                          color: 'var(--color-primary)',
                           fontWeight: 700,
                           fontSize: 12,
                           cursor: 'pointer',
@@ -1103,7 +1101,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                       </button>
                     </div>
                     {data.contacts.length === 0 ? (
-                      <div style={{ fontSize: 13, color: '#94A3B8', textAlign: 'center', padding: '20px 0' }}>
+                      <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '20px 0' }}>
                         لا توجد أرقام مسجلة في هذه القاعدة
                       </div>
                     ) : (
@@ -1116,29 +1114,29 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                               alignItems: 'center',
                               justifyContent: 'space-between',
                               padding: '8px 12px',
-                              backgroundColor: '#0B0E14',
+                              backgroundColor: 'var(--bg-app)',
                               borderRadius: 8,
-                              border: '1px solid #262E3D',
+                              border: '1px solid var(--border-light)',
                             }}
                           >
                             <div>
-                              <strong style={{ fontSize: 13, color: '#F8FAFC' }}>{c.name}</strong>
+                              <strong style={{ fontSize: 13, color: 'var(--text-main)' }}>{c.name}</strong>
                               <span
                                 style={{
                                   fontSize: 11,
-                                  color: '#CBD5E1',
+                                  color: 'var(--text-secondary)',
                                   marginRight: 6,
-                                  backgroundColor: '#1C222D',
+                                  backgroundColor: 'var(--bg-surface-soft)',
                                   padding: '1px 6px',
                                   borderRadius: 4,
-                                  border: '1px solid #262E3D',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {c.type}
                               </span>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <span style={{ fontSize: 12, fontWeight: 700, color: '#FFB800', direction: 'ltr' }}>
+                              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-primary)', direction: 'ltr' }}>
                                 {c.phone}
                               </span>
                               {c.phone && c.phone !== 'غير مسجل' && (
@@ -1148,7 +1146,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   style={{
                                     border: 'none',
                                     background: 'none',
-                                    color: copiedPhone === c.phone ? '#34D399' : '#94A3B8',
+                                    color: copiedPhone === c.phone ? '#34D399' : 'var(--text-muted)',
                                     cursor: 'pointer',
                                     padding: 2,
                                   }}
@@ -1167,10 +1165,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 {/* أحدث العمليات والفواتير */}
                 <div
                   style={{
-                    border: '1px solid #262E3D',
+                    border: '1px solid var(--border-light)',
                     borderRadius: 12,
                     padding: 16,
-                    backgroundColor: '#1C222D',
+                    backgroundColor: 'var(--bg-surface-soft)',
                   }}
                 >
                   <div
@@ -1181,7 +1179,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                       marginBottom: 12,
                     }}
                   >
-                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#F8FAFC' }}>
+                    <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>
                       🧾 أحدث فواتير البيع المسجلة
                     </h3>
                     <button
@@ -1189,7 +1187,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                       style={{
                         background: 'none',
                         border: 'none',
-                        color: '#FFB800',
+                        color: 'var(--color-primary)',
                         fontWeight: 700,
                         fontSize: 12,
                         cursor: 'pointer',
@@ -1199,14 +1197,14 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     </button>
                   </div>
                   {data.sales.length === 0 ? (
-                    <div style={{ fontSize: 13, color: '#94A3B8', textAlign: 'center', padding: '20px 0' }}>
+                    <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '20px 0' }}>
                       لا توجد فواتير مبيعات مسجلة في قاعدة البيانات المحددة
                     </div>
                   ) : (
                     <div style={{ overflowX: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                         <thead>
-                          <tr style={{ backgroundColor: '#161B22', color: '#CBD5E1', textAlign: 'right', borderBottom: '1px solid #262E3D' }}>
+                          <tr style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--text-secondary)', textAlign: 'right', borderBottom: '1px solid var(--border-light)' }}>
                             <th style={{ padding: '8px 12px' }}>رقم الفاتورة</th>
                             <th style={{ padding: '8px 12px' }}>التاريخ والوقت</th>
                             <th style={{ padding: '8px 12px' }}>الكاشير</th>
@@ -1219,15 +1217,15 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         </thead>
                         <tbody>
                           {data.sales.slice(0, 5).map((s) => (
-                            <tr key={s.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                              <td style={{ padding: '8px 12px', fontWeight: 700, color: '#FFB800' }}>{s.invoiceNo}</td>
-                              <td style={{ padding: '8px 12px', color: '#CBD5E1' }}>
+                            <tr key={s.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                              <td style={{ padding: '8px 12px', fontWeight: 700, color: 'var(--color-primary)' }}>{s.invoiceNo}</td>
+                              <td style={{ padding: '8px 12px', color: 'var(--text-secondary)' }}>
                                 {new Date(s.createdAt).toLocaleString('ar-EG')}
                               </td>
-                              <td style={{ padding: '8px 12px', color: '#F8FAFC' }}>{s.cashierName}</td>
-                              <td style={{ padding: '8px 12px', color: '#CBD5E1' }}>{s.customerName || 'عميل نقدي'}</td>
-                              <td style={{ padding: '8px 12px', color: '#CBD5E1' }}>{s.paymentMethod}</td>
-                              <td style={{ padding: '8px 12px', fontWeight: 700, color: '#FFB800' }}>
+                              <td style={{ padding: '8px 12px', color: 'var(--text-main)' }}>{s.cashierName}</td>
+                              <td style={{ padding: '8px 12px', color: 'var(--text-secondary)' }}>{s.customerName || 'عميل نقدي'}</td>
+                              <td style={{ padding: '8px 12px', color: 'var(--text-secondary)' }}>{s.paymentMethod}</td>
+                              <td style={{ padding: '8px 12px', fontWeight: 700, color: 'var(--color-primary)' }}>
                                 {s.totalEgp.toFixed(2)} ج.م
                               </td>
                               <td style={{ padding: '8px 12px' }}>
@@ -1239,7 +1237,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                     backgroundColor: s.status === 'completed' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
                                     color: s.status === 'completed' ? '#34D399' : '#EF4444',
                                     fontWeight: 700,
-                                    border: '1px solid #262E3D',
+                                    border: '1px solid var(--border-light)',
                                   }}
                                 >
                                   {s.statusArabic}
@@ -1251,9 +1249,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   style={{
                                     padding: '3px 8px',
                                     borderRadius: 6,
-                                    border: '1px solid #262E3D',
-                                    backgroundColor: '#0B0E14',
-                                    color: '#FFB800',
+                                    border: '1px solid var(--border-light)',
+                                    backgroundColor: 'var(--bg-app)',
+                                    color: 'var(--color-primary)',
                                     fontSize: 11,
                                     fontWeight: 600,
                                     cursor: 'pointer',
@@ -1275,13 +1273,13 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             {/* 2. تبويب المستخدمين المسجلين */}
             {activeTab === 'users' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ fontSize: 13, color: '#CBD5E1' }}>
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                   قائمة بجميع حسابات الموظفين والمديرين المسجلين في قاعدة البيانات وأدوارهم:
                 </div>
-                <div style={{ overflowX: 'auto', border: '1px solid #262E3D', borderRadius: 10 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-light)', borderRadius: 10 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#161B22', borderBottom: '1px solid #262E3D', color: '#CBD5E1', textAlign: 'right' }}>
+                      <tr style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-secondary)', textAlign: 'right' }}>
                         <th style={{ padding: '10px 14px' }}>#</th>
                         <th style={{ padding: '10px 14px' }}>الاسم الكامل</th>
                         <th style={{ padding: '10px 14px' }}>اسم المستخدم (Username)</th>
@@ -1294,17 +1292,17 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     <tbody>
                       {filteredUsers.length === 0 ? (
                         <tr>
-                          <td colSpan={7} style={{ textAlign: 'center', padding: 24, color: '#94A3B8' }}>
+                          <td colSpan={7} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
                             لا توجد نتائج مطابقة لبحثك
                           </td>
                         </tr>
                       ) : (
                         filteredUsers.map((u) => (
-                          <tr key={u.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>{u.id}</td>
-                            <td style={{ padding: '10px 14px', fontWeight: 700, color: '#F8FAFC' }}>{u.displayName}</td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
-                              <code style={{ backgroundColor: '#0B0E14', padding: '2px 6px', borderRadius: 4, color: '#FFB800', border: '1px solid #262E3D' }}>
+                          <tr key={u.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>{u.id}</td>
+                            <td style={{ padding: '10px 14px', fontWeight: 700, color: 'var(--text-main)' }}>{u.displayName}</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
+                              <code style={{ backgroundColor: 'var(--bg-app)', padding: '2px 6px', borderRadius: 4, color: 'var(--color-primary)', border: '1px solid var(--border-light)' }}>
                                 @{u.username}
                               </code>
                             </td>
@@ -1317,17 +1315,17 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   borderRadius: 6,
                                   backgroundColor:
                                     u.role === 'owner'
-                                      ? 'rgba(255, 184, 0, 0.15)'
+                                      ? 'var(--color-primary-light)'
                                       : u.role === 'manager'
                                         ? 'rgba(56, 189, 248, 0.15)'
                                         : 'rgba(52, 211, 153, 0.15)',
                                   color:
                                     u.role === 'owner'
-                                      ? '#FFB800'
+                                      ? 'var(--color-primary)'
                                       : u.role === 'manager'
                                         ? '#38BDF8'
                                         : '#34D399',
-                                  border: '1px solid #262E3D',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {u.roleArabic}
@@ -1337,7 +1335,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                               {u.hasPin ? (
                                 <span style={{ color: '#34D399', fontSize: 12, fontWeight: 700 }}>✓ مسجل</span>
                               ) : (
-                                <span style={{ color: '#94A3B8', fontSize: 12 }}>—</span>
+                                <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>
                               )}
                             </td>
                             <td style={{ padding: '10px 14px' }}>
@@ -1349,13 +1347,13 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   borderRadius: 4,
                                   backgroundColor: u.isActive ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
                                   color: u.isActive ? '#34D399' : '#EF4444',
-                                  border: '1px solid #262E3D',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {u.isActive ? 'حساب نشط' : 'معطل'}
                               </span>
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {new Date(u.createdAt).toLocaleDateString('ar-EG')}
                             </td>
                           </tr>
@@ -1379,9 +1377,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         borderRadius: 8,
                         fontSize: 12,
                         fontWeight: 700,
-                        border: '1px solid #262E3D',
-                        backgroundColor: contactFilter === 'all' ? '#FFB800' : '#0B0E14',
-                        color: contactFilter === 'all' ? '#0B0E14' : '#CBD5E1',
+                        border: '1px solid var(--border-light)',
+                        backgroundColor: contactFilter === 'all' ? 'var(--color-primary)' : 'var(--bg-app)',
+                        color: contactFilter === 'all' ? 'var(--bg-app)' : 'var(--text-secondary)',
                         cursor: 'pointer',
                       }}
                     >
@@ -1394,9 +1392,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         borderRadius: 8,
                         fontSize: 12,
                         fontWeight: 700,
-                        border: '1px solid #262E3D',
-                        backgroundColor: contactFilter === 'customer' ? '#0284C7' : '#0B0E14',
-                        color: contactFilter === 'customer' ? '#FFFFFF' : '#CBD5E1',
+                        border: '1px solid var(--border-light)',
+                        backgroundColor: contactFilter === 'customer' ? '#0284C7' : 'var(--bg-app)',
+                        color: contactFilter === 'customer' ? '#FFFFFF' : 'var(--text-secondary)',
                         cursor: 'pointer',
                       }}
                     >
@@ -1409,9 +1407,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         borderRadius: 8,
                         fontSize: 12,
                         fontWeight: 700,
-                        border: '1px solid #262E3D',
-                        backgroundColor: contactFilter === 'supplier' ? '#8B5CF6' : '#0B0E14',
-                        color: contactFilter === 'supplier' ? '#FFFFFF' : '#CBD5E1',
+                        border: '1px solid var(--border-light)',
+                        backgroundColor: contactFilter === 'supplier' ? '#8B5CF6' : 'var(--bg-app)',
+                        color: contactFilter === 'supplier' ? '#FFFFFF' : 'var(--text-secondary)',
                         cursor: 'pointer',
                       }}
                     >
@@ -1424,9 +1422,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                         borderRadius: 8,
                         fontSize: 12,
                         fontWeight: 700,
-                        border: '1px solid #262E3D',
-                        backgroundColor: contactFilter === 'debt' ? '#EF4444' : '#0B0E14',
-                        color: contactFilter === 'debt' ? '#FFFFFF' : '#CBD5E1',
+                        border: '1px solid var(--border-light)',
+                        backgroundColor: contactFilter === 'debt' ? '#EF4444' : 'var(--bg-app)',
+                        color: contactFilter === 'debt' ? '#FFFFFF' : 'var(--text-secondary)',
                         cursor: 'pointer',
                       }}
                     >
@@ -1434,15 +1432,15 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     </button>
                   </div>
 
-                  <span style={{ fontSize: 12, color: '#CBD5E1' }}>
-                    إجمالي النتائج المعروضة: <strong style={{ color: '#FFB800' }}>{filteredContacts.length}</strong> رقم
+                  <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    إجمالي النتائج المعروضة: <strong style={{ color: 'var(--color-primary)' }}>{filteredContacts.length}</strong> رقم
                   </span>
                 </div>
 
-                <div style={{ overflowX: 'auto', border: '1px solid #262E3D', borderRadius: 10 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-light)', borderRadius: 10 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#161B22', borderBottom: '1px solid #262E3D', color: '#CBD5E1', textAlign: 'right' }}>
+                      <tr style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-secondary)', textAlign: 'right' }}>
                         <th style={{ padding: '10px 14px' }}>الاسم</th>
                         <th style={{ padding: '10px 14px' }}>رقم الهاتف</th>
                         <th style={{ padding: '10px 14px' }}>النوع</th>
@@ -1454,16 +1452,16 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     <tbody>
                       {filteredContacts.length === 0 ? (
                         <tr>
-                          <td colSpan={6} style={{ textAlign: 'center', padding: 24, color: '#94A3B8' }}>
+                          <td colSpan={6} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
                             لا توجد جهات اتصال مطابقة لبحثك
                           </td>
                         </tr>
                       ) : (
                         filteredContacts.map((c) => (
-                          <tr key={c.id + c.name} style={{ borderBottom: '1px solid #262E3D' }}>
-                            <td style={{ padding: '10px 14px', fontWeight: 700, color: '#F8FAFC' }}>{c.name}</td>
+                          <tr key={c.id + c.name} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={{ padding: '10px 14px', fontWeight: 700, color: 'var(--text-main)' }}>{c.name}</td>
                             <td style={{ padding: '10px 14px' }}>
-                              <span style={{ fontWeight: 700, color: '#FFB800', direction: 'ltr', display: 'inline-block' }}>
+                              <span style={{ fontWeight: 700, color: 'var(--color-primary)', direction: 'ltr', display: 'inline-block' }}>
                                 {c.phone}
                               </span>
                             </td>
@@ -1475,10 +1473,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   padding: '2px 8px',
                                   borderRadius: 6,
                                   backgroundColor:
-                                    c.type === 'عميل' ? 'rgba(2, 132, 199, 0.15)' : c.type === 'مورد' ? 'rgba(124, 58, 237, 0.15)' : 'rgba(255, 184, 0, 0.15)',
+                                    c.type === 'عميل' ? 'rgba(2, 132, 199, 0.15)' : c.type === 'مورد' ? 'rgba(124, 58, 237, 0.15)' : 'var(--color-primary-light)',
                                   color:
-                                    c.type === 'عميل' ? '#38BDF8' : c.type === 'مورد' ? '#A78BFA' : '#FFB800',
-                                  border: '1px solid #262E3D',
+                                    c.type === 'عميل' ? '#38BDF8' : c.type === 'مورد' ? '#A78BFA' : 'var(--color-primary)',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {c.type}
@@ -1494,10 +1492,10 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   دائن له: {Math.abs(c.balanceEgp).toFixed(2)} ج.م
                                 </span>
                               ) : (
-                                <span style={{ color: '#94A3B8' }}>0.00 ج.م</span>
+                                <span style={{ color: 'var(--text-muted)' }}>0.00 ج.م</span>
                               )}
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {c.address || c.notes || '—'}
                             </td>
                             <td style={{ padding: '10px 14px' }}>
@@ -1510,12 +1508,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                     gap: 6,
                                     padding: '4px 10px',
                                     borderRadius: 6,
-                                    border: '1px solid #262E3D',
-                                    backgroundColor: '#0B0E14',
+                                    border: '1px solid var(--border-light)',
+                                    backgroundColor: 'var(--bg-app)',
                                     fontSize: 12,
                                     fontWeight: 600,
                                     cursor: 'pointer',
-                                    color: copiedPhone === c.phone ? '#34D399' : '#FFB800',
+                                    color: copiedPhone === c.phone ? '#34D399' : 'var(--color-primary)',
                                   }}
                                 >
                                   {copiedPhone === c.phone ? <Check size={14} /> : <Copy size={14} />}
@@ -1535,15 +1533,15 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             {/* 4. تبويب العمليات والفواتير */}
             {activeTab === 'sales' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, color: '#CBD5E1' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-secondary)' }}>
                   <span>سجل كامل لجميع حركات وفواتير المبيعات المسجلة في القاعدة:</span>
-                  <span>العدد: <strong style={{ color: '#FFB800' }}>{filteredSales.length}</strong> فاتورة</span>
+                  <span>العدد: <strong style={{ color: 'var(--color-primary)' }}>{filteredSales.length}</strong> فاتورة</span>
                 </div>
 
-                <div style={{ overflowX: 'auto', border: '1px solid #262E3D', borderRadius: 10 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-light)', borderRadius: 10 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#161B22', borderBottom: '1px solid #262E3D', color: '#CBD5E1', textAlign: 'right' }}>
+                      <tr style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-secondary)', textAlign: 'right' }}>
                         <th style={{ padding: '10px 14px' }}>رقم الفاتورة</th>
                         <th style={{ padding: '10px 14px' }}>التاريخ والوقت</th>
                         <th style={{ padding: '10px 14px' }}>الكاشير</th>
@@ -1559,40 +1557,40 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     <tbody>
                       {filteredSales.length === 0 ? (
                         <tr>
-                          <td colSpan={10} style={{ textAlign: 'center', padding: 24, color: '#94A3B8' }}>
+                          <td colSpan={10} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
                             لا توجد فواتير مطابقة لبحثك
                           </td>
                         </tr>
                       ) : (
                         filteredSales.map((s) => (
-                          <tr key={s.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                            <td style={{ padding: '10px 14px', fontWeight: 800, color: '#FFB800' }}>
+                          <tr key={s.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={{ padding: '10px 14px', fontWeight: 800, color: 'var(--color-primary)' }}>
                               {s.invoiceNo}
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {new Date(s.createdAt).toLocaleString('ar-EG')}
                             </td>
-                            <td style={{ padding: '10px 14px', fontWeight: 600, color: '#F8FAFC' }}>{s.cashierName}</td>
+                            <td style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-main)' }}>{s.cashierName}</td>
                             <td style={{ padding: '10px 14px' }}>
                               {s.customerName ? (
                                 <div>
-                                  <strong style={{ color: '#F8FAFC' }}>{s.customerName}</strong>
+                                  <strong style={{ color: 'var(--text-main)' }}>{s.customerName}</strong>
                                   {s.customerPhone && (
-                                    <div style={{ fontSize: 11, color: '#FFB800', direction: 'ltr' }}>
+                                    <div style={{ fontSize: 11, color: 'var(--color-primary)', direction: 'ltr' }}>
                                       {s.customerPhone}
                                     </div>
                                   )}
                                 </div>
                               ) : (
-                                <span style={{ color: '#94A3B8' }}>عميل نقدي</span>
+                                <span style={{ color: 'var(--text-muted)' }}>عميل نقدي</span>
                               )}
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>{s.paymentMethod}</td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>{s.subtotalEgp.toFixed(2)} ج.م</td>
-                            <td style={{ padding: '10px 14px', color: s.discountEgp > 0 ? '#EF4444' : '#94A3B8' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>{s.paymentMethod}</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>{s.subtotalEgp.toFixed(2)} ج.م</td>
+                            <td style={{ padding: '10px 14px', color: s.discountEgp > 0 ? '#EF4444' : 'var(--text-muted)' }}>
                               {s.discountEgp > 0 ? `-${s.discountEgp.toFixed(2)}` : '0.00'}
                             </td>
-                            <td style={{ padding: '10px 14px', fontWeight: 800, color: '#FFB800', fontSize: 14 }}>
+                            <td style={{ padding: '10px 14px', fontWeight: 800, color: 'var(--color-primary)', fontSize: 14 }}>
                               {s.totalEgp.toFixed(2)} ج.م
                             </td>
                             <td style={{ padding: '10px 14px' }}>
@@ -1604,7 +1602,7 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   borderRadius: 6,
                                   backgroundColor: s.status === 'completed' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
                                   color: s.status === 'completed' ? '#34D399' : '#EF4444',
-                                  border: '1px solid #262E3D',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {s.statusArabic}
@@ -1616,12 +1614,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                 style={{
                                   padding: '4px 10px',
                                   borderRadius: 6,
-                                  border: '1px solid #262E3D',
-                                  backgroundColor: '#0B0E14',
+                                  border: '1px solid var(--border-light)',
+                                  backgroundColor: 'var(--bg-app)',
                                   fontSize: 12,
                                   fontWeight: 600,
                                   cursor: 'pointer',
-                                  color: '#FFB800',
+                                  color: 'var(--color-primary)',
                                 }}
                               >
                                 عرض البنود ({s.itemsCount})
@@ -1639,15 +1637,15 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             {/* 5. تبويب المنتجات والمخزون */}
             {activeTab === 'products' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, color: '#CBD5E1' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-secondary)' }}>
                   <span>كتالوج المنتجات والمخزون والأسعار المسجلة في القاعدة:</span>
-                  <span>العدد: <strong style={{ color: '#FFB800' }}>{filteredProducts.length}</strong> منتج</span>
+                  <span>العدد: <strong style={{ color: 'var(--color-primary)' }}>{filteredProducts.length}</strong> منتج</span>
                 </div>
 
-                <div style={{ overflowX: 'auto', border: '1px solid #262E3D', borderRadius: 10 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-light)', borderRadius: 10 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#161B22', borderBottom: '1px solid #262E3D', color: '#CBD5E1', textAlign: 'right' }}>
+                      <tr style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-secondary)', textAlign: 'right' }}>
                         <th style={{ padding: '10px 14px' }}>#</th>
                         <th style={{ padding: '10px 14px' }}>اسم المنتج</th>
                         <th style={{ padding: '10px 14px' }}>التصنيف والماركة</th>
@@ -1661,38 +1659,38 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     <tbody>
                       {filteredProducts.length === 0 ? (
                         <tr>
-                          <td colSpan={8} style={{ textAlign: 'center', padding: 24, color: '#94A3B8' }}>
+                          <td colSpan={8} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
                             لا توجد منتجات مطابقة للبحث
                           </td>
                         </tr>
                       ) : (
                         filteredProducts.map((p) => (
-                          <tr key={p.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>{p.id}</td>
-                            <td style={{ padding: '10px 14px', fontWeight: 700, color: '#F8FAFC' }}>{p.nameAr}</td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                          <tr key={p.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>{p.id}</td>
+                            <td style={{ padding: '10px 14px', fontWeight: 700, color: 'var(--text-main)' }}>{p.nameAr}</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {p.categoryName || 'عام'} {p.brandName && `• ${p.brandName}`}
                             </td>
                             <td style={{ padding: '10px 14px' }}>
                               {p.barcodes.length > 0 ? (
-                                <code style={{ backgroundColor: '#0B0E14', padding: '2px 6px', borderRadius: 4, fontSize: 12, color: '#FFB800', border: '1px solid #262E3D' }}>
+                                <code style={{ backgroundColor: 'var(--bg-app)', padding: '2px 6px', borderRadius: 4, fontSize: 12, color: 'var(--color-primary)', border: '1px solid var(--border-light)' }}>
                                   {p.barcodes[0]}
                                 </code>
                               ) : (
-                                <span style={{ color: '#94A3B8' }}>بدون باركود</span>
+                                <span style={{ color: 'var(--text-muted)' }}>بدون باركود</span>
                               )}
                             </td>
-                            <td style={{ padding: '10px 14px', fontWeight: 800, color: '#FFB800' }}>
+                            <td style={{ padding: '10px 14px', fontWeight: 800, color: 'var(--color-primary)' }}>
                               {p.salePriceEgp.toFixed(2)} ج.م
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {p.unitCostEgp > 0 ? `${p.unitCostEgp.toFixed(2)} ج.م` : '—'}
                             </td>
                             <td style={{ padding: '10px 14px' }}>
                               <span
                                 style={{
                                   fontWeight: 800,
-                                  color: p.currentStock > 5 ? '#34D399' : p.currentStock > 0 ? '#FFB800' : '#EF4444',
+                                  color: p.currentStock > 5 ? '#34D399' : p.currentStock > 0 ? 'var(--color-primary)' : '#EF4444',
                                 }}
                               >
                                 {p.currentStock} {p.unit}
@@ -1705,9 +1703,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   fontWeight: 700,
                                   padding: '2px 8px',
                                   borderRadius: 4,
-                                  backgroundColor: p.isActive ? 'rgba(52, 211, 153, 0.15)' : '#1C222D',
-                                  color: p.isActive ? '#34D399' : '#94A3B8',
-                                  border: '1px solid #262E3D',
+                                  backgroundColor: p.isActive ? 'rgba(52, 211, 153, 0.15)' : 'var(--bg-surface-soft)',
+                                  color: p.isActive ? '#34D399' : 'var(--text-muted)',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {p.isActive ? 'نشط للبيع' : 'مؤرشف'}
@@ -1725,13 +1723,13 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             {/* 6. تبويب الورديات والخزينة */}
             {activeTab === 'shifts' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ fontSize: 13, color: '#CBD5E1' }}>
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                   سجل ورديات الكاشير وحركة الإيداع والإغلاق والعجز/الزيادة:
                 </div>
-                <div style={{ overflowX: 'auto', border: '1px solid #262E3D', borderRadius: 10 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-light)', borderRadius: 10 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#161B22', borderBottom: '1px solid #262E3D', color: '#CBD5E1', textAlign: 'right' }}>
+                      <tr style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-secondary)', textAlign: 'right' }}>
                         <th style={{ padding: '10px 14px' }}># الوردية</th>
                         <th style={{ padding: '10px 14px' }}>الكاشير المسؤول</th>
                         <th style={{ padding: '10px 14px' }}>وقت الفتح</th>
@@ -1746,26 +1744,26 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     <tbody>
                       {data.shifts.length === 0 ? (
                         <tr>
-                          <td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#94A3B8' }}>
+                          <td colSpan={9} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
                             لا توجد ورديات مسجلة
                           </td>
                         </tr>
                       ) : (
                         data.shifts.map((sh) => (
-                          <tr key={sh.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                            <td style={{ padding: '10px 14px', fontWeight: 700, color: '#FFB800' }}>#{sh.id}</td>
-                            <td style={{ padding: '10px 14px', fontWeight: 600, color: '#F8FAFC' }}>{sh.cashierName}</td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                          <tr key={sh.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={{ padding: '10px 14px', fontWeight: 700, color: 'var(--color-primary)' }}>#{sh.id}</td>
+                            <td style={{ padding: '10px 14px', fontWeight: 600, color: 'var(--text-main)' }}>{sh.cashierName}</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {new Date(sh.openedAt).toLocaleString('ar-EG')}
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {sh.closedAt ? new Date(sh.closedAt).toLocaleString('ar-EG') : '—'}
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>{sh.openingBalanceEgp.toFixed(2)} ج.م</td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>{sh.openingBalanceEgp.toFixed(2)} ج.م</td>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {sh.expectedBalanceEgp !== undefined ? `${sh.expectedBalanceEgp.toFixed(2)} ج.م` : '—'}
                             </td>
-                            <td style={{ padding: '10px 14px', fontWeight: 700, color: '#F8FAFC' }}>
+                            <td style={{ padding: '10px 14px', fontWeight: 700, color: 'var(--text-main)' }}>
                               {sh.closingBalanceEgp !== undefined ? `${sh.closingBalanceEgp.toFixed(2)} ج.م` : '—'}
                             </td>
                             <td style={{ padding: '10px 14px' }}>
@@ -1792,9 +1790,9 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                                   fontWeight: 700,
                                   padding: '2px 8px',
                                   borderRadius: 4,
-                                  backgroundColor: sh.status === 'open' ? 'rgba(255, 184, 0, 0.15)' : '#1C222D',
-                                  color: sh.status === 'open' ? '#FFB800' : '#CBD5E1',
-                                  border: '1px solid #262E3D',
+                                  backgroundColor: sh.status === 'open' ? 'var(--color-primary-light)' : 'var(--bg-surface-soft)',
+                                  color: sh.status === 'open' ? 'var(--color-primary)' : 'var(--text-secondary)',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {sh.statusArabic}
@@ -1812,13 +1810,13 @@ export function DatabaseInspectorScreen(): React.ReactElement {
             {/* 7. تبويب سجل التدقيق والرقابة */}
             {activeTab === 'audit' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ fontSize: 13, color: '#CBD5E1' }}>
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                   سجل غير قابل للتعديل يوثق جميع الحركات والأحداث الأمنية التي تمت على هذا النظام:
                 </div>
-                <div style={{ overflowX: 'auto', border: '1px solid #262E3D', borderRadius: 10 }}>
+                <div style={{ overflowX: 'auto', border: '1px solid var(--border-light)', borderRadius: 10 }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                     <thead>
-                      <tr style={{ backgroundColor: '#161B22', borderBottom: '1px solid #262E3D', color: '#CBD5E1', textAlign: 'right' }}>
+                      <tr style={{ backgroundColor: 'var(--bg-surface)', borderBottom: '1px solid var(--border-light)', color: 'var(--text-secondary)', textAlign: 'right' }}>
                         <th style={{ padding: '10px 14px' }}>التاريخ والوقت</th>
                         <th style={{ padding: '10px 14px' }}>المستخدم الفاعل</th>
                         <th style={{ padding: '10px 14px' }}>نوع العملية</th>
@@ -1829,43 +1827,43 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                     <tbody>
                       {data.auditLogs.length === 0 ? (
                         <tr>
-                          <td colSpan={5} style={{ textAlign: 'center', padding: 24, color: '#94A3B8' }}>
+                          <td colSpan={5} style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)' }}>
                             لا توجد سجلات تدقيق
                           </td>
                         </tr>
                       ) : (
                         data.auditLogs.map((a) => (
-                          <tr key={a.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                          <tr key={a.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {new Date(a.createdAt).toLocaleString('ar-EG')}
                             </td>
-                            <td style={{ padding: '10px 14px', fontWeight: 700, color: '#F8FAFC' }}>{a.userName}</td>
+                            <td style={{ padding: '10px 14px', fontWeight: 700, color: 'var(--text-main)' }}>{a.userName}</td>
                             <td style={{ padding: '10px 14px' }}>
                               <span
                                 style={{
                                   fontSize: 12,
                                   fontWeight: 700,
-                                  color: '#FFB800',
+                                  color: 'var(--color-primary)',
                                 }}
                               >
                                 {a.actionArabic}
                               </span>
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1' }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)' }}>
                               {a.entityType} {a.entityId && `#${a.entityId}`}
                             </td>
-                            <td style={{ padding: '10px 14px', color: '#CBD5E1', maxWidth: 350 }}>
+                            <td style={{ padding: '10px 14px', color: 'var(--text-secondary)', maxWidth: 350 }}>
                               <pre
                                 style={{
                                   margin: 0,
                                   fontSize: 11,
                                   whiteSpace: 'pre-wrap',
                                   fontFamily: 'monospace',
-                                  backgroundColor: '#0B0E14',
+                                  backgroundColor: 'var(--bg-app)',
                                   padding: '4px 8px',
                                   borderRadius: 4,
-                                  color: '#CBD5E1',
-                                  border: '1px solid #262E3D',
+                                  color: 'var(--text-secondary)',
+                                  border: '1px solid var(--border-light)',
                                 }}
                               >
                                 {typeof a.details === 'object' ? JSON.stringify(a.details) : a.details || '—'}
@@ -1897,44 +1895,44 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                 display: 'grid',
                 gridTemplateColumns: 'repeat(3, 1fr)',
                 gap: 12,
-                backgroundColor: '#0B0E14',
-                border: '1px solid #262E3D',
+                backgroundColor: 'var(--bg-app)',
+                border: '1px solid var(--border-light)',
                 padding: 14,
                 borderRadius: 10,
                 fontSize: 13,
-                color: '#CBD5E1',
+                color: 'var(--text-secondary)',
               }}
             >
               <div>
-                الكاشير: <strong style={{ color: '#F8FAFC' }}>{selectedSale.cashierName}</strong>
+                الكاشير: <strong style={{ color: 'var(--text-main)' }}>{selectedSale.cashierName}</strong>
               </div>
               <div>
-                العميل: <strong style={{ color: '#F8FAFC' }}>{selectedSale.customerName || 'عميل نقدي'}</strong>
+                العميل: <strong style={{ color: 'var(--text-main)' }}>{selectedSale.customerName || 'عميل نقدي'}</strong>
               </div>
               <div>
-                طريقة الدفع: <strong style={{ color: '#F8FAFC' }}>{selectedSale.paymentMethod}</strong>
+                طريقة الدفع: <strong style={{ color: 'var(--text-main)' }}>{selectedSale.paymentMethod}</strong>
               </div>
               <div>
-                التاريخ: <strong style={{ color: '#F8FAFC' }}>{new Date(selectedSale.createdAt).toLocaleString('ar-EG')}</strong>
+                التاريخ: <strong style={{ color: 'var(--text-main)' }}>{new Date(selectedSale.createdAt).toLocaleString('ar-EG')}</strong>
               </div>
               <div>
-                الإجمالي قبل الخصم: <strong style={{ color: '#F8FAFC' }}>{selectedSale.subtotalEgp.toFixed(2)} ج.م</strong>
+                الإجمالي قبل الخصم: <strong style={{ color: 'var(--text-main)' }}>{selectedSale.subtotalEgp.toFixed(2)} ج.م</strong>
               </div>
               <div>
-                الصافي النهائي: <strong style={{ color: '#FFB800' }}>{selectedSale.totalEgp.toFixed(2)} ج.م</strong>
+                الصافي النهائي: <strong style={{ color: 'var(--color-primary)' }}>{selectedSale.totalEgp.toFixed(2)} ج.م</strong>
               </div>
             </div>
 
-            <h4 style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>بنود ومنتجات الفاتورة:</h4>
+            <h4 style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>بنود ومنتجات الفاتورة:</h4>
             {selectedSale.items.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: 20, color: '#94A3B8', fontSize: 13 }}>
+              <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)', fontSize: 13 }}>
                 لا توجد بنود مفصلة لهذه الفاتورة
               </div>
             ) : (
-              <div style={{ border: '1px solid #262E3D', borderRadius: 8, overflow: 'hidden' }}>
+              <div style={{ border: '1px solid var(--border-light)', borderRadius: 8, overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead>
-                    <tr style={{ backgroundColor: '#1C222D', textAlign: 'right', color: '#CBD5E1', borderBottom: '1px solid #262E3D' }}>
+                    <tr style={{ backgroundColor: 'var(--bg-surface-soft)', textAlign: 'right', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-light)' }}>
                       <th style={{ padding: '8px 12px' }}>اسم المنتج</th>
                       <th style={{ padding: '8px 12px' }}>الدرجة / الحجم</th>
                       <th style={{ padding: '8px 12px' }}>الكمية</th>
@@ -1944,12 +1942,12 @@ export function DatabaseInspectorScreen(): React.ReactElement {
                   </thead>
                   <tbody>
                     {selectedSale.items.map((it) => (
-                      <tr key={it.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                        <td style={{ padding: '8px 12px', fontWeight: 600, color: '#F8FAFC' }}>{it.productName}</td>
-                        <td style={{ padding: '8px 12px', color: '#CBD5E1' }}>{it.variantName || '—'}</td>
-                        <td style={{ padding: '8px 12px', fontWeight: 700, color: '#F8FAFC' }}>{it.qty}</td>
-                        <td style={{ padding: '8px 12px', color: '#CBD5E1' }}>{it.unitPriceEgp.toFixed(2)} ج.م</td>
-                        <td style={{ padding: '8px 12px', fontWeight: 700, color: '#FFB800' }}>
+                      <tr key={it.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                        <td style={{ padding: '8px 12px', fontWeight: 600, color: 'var(--text-main)' }}>{it.productName}</td>
+                        <td style={{ padding: '8px 12px', color: 'var(--text-secondary)' }}>{it.variantName || '—'}</td>
+                        <td style={{ padding: '8px 12px', fontWeight: 700, color: 'var(--text-main)' }}>{it.qty}</td>
+                        <td style={{ padding: '8px 12px', color: 'var(--text-secondary)' }}>{it.unitPriceEgp.toFixed(2)} ج.م</td>
+                        <td style={{ padding: '8px 12px', fontWeight: 700, color: 'var(--color-primary)' }}>
                           {it.lineTotalEgp.toFixed(2)} ج.م
                         </td>
                       </tr>

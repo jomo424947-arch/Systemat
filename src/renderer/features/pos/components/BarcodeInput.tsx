@@ -64,10 +64,10 @@ export function BarcodeInputComponent({ onScan, isLoading = false }: BarcodeInpu
         alignItems: 'center',
         gap: 12,
         width: '100%',
-        backgroundColor: '#161B22',
+        backgroundColor: 'var(--bg-surface)',
         borderRadius: 14,
         padding: '6px 14px',
-        border: '1.5px solid #262E3D',
+        border: '1.5px solid var(--border-light)',
         boxShadow: 'none',
         transition: 'all 0.2s ease',
       }}
@@ -89,7 +89,7 @@ export function BarcodeInputComponent({ onScan, isLoading = false }: BarcodeInpu
             outline: 'none',
             fontSize: 15,
             fontWeight: 500,
-            color: '#F8FAFC',
+            color: 'var(--text-main)',
             fontFamily: 'var(--font-family)',
             background: 'transparent',
           }}
@@ -103,8 +103,8 @@ export function BarcodeInputComponent({ onScan, isLoading = false }: BarcodeInpu
             style={{
               width: 14,
               height: 14,
-              border: '2px solid rgba(255, 184, 0, 0.2)',
-              borderTopColor: '#FFB800',
+              border: '2px solid var(--color-primary-light)',
+              borderTopColor: 'var(--color-primary)',
               borderRadius: '50%',
               animation: 'spin 0.6s linear infinite',
             }}
@@ -113,9 +113,9 @@ export function BarcodeInputComponent({ onScan, isLoading = false }: BarcodeInpu
         <span
           className="kbd-badge"
           style={{
-            backgroundColor: '#0B0E14',
-            color: '#FFB800',
-            borderColor: '#262E3D',
+            backgroundColor: 'var(--bg-app)',
+            color: 'var(--color-primary)',
+            borderColor: 'var(--border-light)',
             height: 26,
             padding: '0 8px',
             fontSize: 12,
@@ -126,7 +126,7 @@ export function BarcodeInputComponent({ onScan, isLoading = false }: BarcodeInpu
             fontWeight: 700,
           }}
         >
-          <AppIcon name="keyboard_return" size={13} color="#FFB800" />
+          <AppIcon name="keyboard_return" size={13} color="var(--color-primary)" />
           <span>Enter</span>
         </span>
       </div>

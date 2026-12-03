@@ -32,9 +32,9 @@ function resolveUserId(db: Database.Database, userId?: number | null): number {
 
   try {
     db.prepare(`
-      INSERT OR IGNORE INTO users (id, username, password_hash, display_name, role, is_active, created_at)
-      VALUES (1, 'system', 'system', 'نظام موبيكس', 'admin', 1, datetime('now'))
-    `).run();
+      INSERT OR IGNORE INTO users (id, uuid, username, password_hash, display_name, role, is_active, created_at)
+      VALUES (1, ?, 'system', 'DISABLED_SYSTEM', 'نظام سيستمات', 'owner', 1, datetime('now'))
+    `).run(crypto.randomUUID());
     return 1;
   } catch {
     return 1;
@@ -43,7 +43,7 @@ function resolveUserId(db: Database.Database, userId?: number | null): number {
 
 function resolveShiftId(db: Database.Database, shiftId?: number | null, userId?: number): number {
   if (shiftId) {
-    const exists = db.prepare("SELECT id FROM shifts WHERE id = ?").get(shiftId);
+    const exists = db.prepare("SELECT id FROM shifts WHERE id = ? AND status = 'open'").get(shiftId);
     if (exists) return shiftId;
   }
   const openShift = db.prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined;
@@ -100,23 +100,32 @@ export class SalesService {
 
   /**
    * خوارزمية FEFO لاختيار الدفعات الأقرب انتهاءً لصنف معين وتوزيع الكمية المطلوبة
+   * تدعم تتبع الحجوزات المسبقة في نفس الفاتورة (reservedByBatch) لمنع تجاوز الرصيد عند تكرار الصنف بالسلة
    */
   private allocateBatchesFEFO(
     variantId: number,
     requiredQty: number,
     allowZeroStock: boolean,
-    txDb: Database.Database
+    txDb: Database.Database,
+    reservedByBatch?: Map<number, number>
   ): Array<{ batch_id: number; qty: number; unit_cost: number }> {
-    // جلب الدفعات المتاحة مرتبة تصاعدياً حسب تاريخ الصلاحية
-    const availableBatches = txDb
+    // جلب الدفعات الصالحة المتاحة مرتبة تصاعدياً حسب تاريخ الصلاحية
+    const rawBatches = txDb
       .prepare(`
         SELECT id, qty_remaining, unit_cost
         FROM batches
         WHERE variant_id = ? AND qty_remaining > 0
-          AND (expiry_date IS NULL OR expiry_date > date('now'))
+          AND (expiry_date IS NULL OR expiry_date >= date('now'))
         ORDER BY expiry_date ASC NULLS LAST, id ASC
       `)
       .all(variantId) as { id: number; qty_remaining: number; unit_cost: number }[];
+
+    const availableBatches = rawBatches
+      .map((b) => ({
+        ...b,
+        qty_remaining: Math.max(0, b.qty_remaining - (reservedByBatch?.get(b.id) ?? 0)),
+      }))
+      .filter((b) => b.qty_remaining > 0);
 
     const totalStock = availableBatches.reduce((acc, b) => acc + b.qty_remaining, 0);
 
@@ -135,6 +144,7 @@ export class SalesService {
         if (remainingNeeded <= 0) break;
         const take = Math.min(b.qty_remaining, remainingNeeded);
         allocations.push({ batch_id: b.id, qty: take, unit_cost: b.unit_cost });
+        if (reservedByBatch) reservedByBatch.set(b.id, (reservedByBatch.get(b.id) ?? 0) + take);
         remainingNeeded -= take;
       }
 
@@ -145,6 +155,9 @@ export class SalesService {
           .prepare('UPDATE batches SET qty_remaining = qty_remaining + ? WHERE id = ?')
           .run(remainingNeeded, fallbackBatch.id);
         allocations.push({ batch_id: fallbackBatch.id, qty: remainingNeeded, unit_cost: 0 });
+        if (reservedByBatch) {
+          reservedByBatch.set(fallbackBatch.id, (reservedByBatch.get(fallbackBatch.id) ?? 0) + remainingNeeded);
+        }
       }
 
       return allocations;
@@ -157,6 +170,7 @@ export class SalesService {
       if (remainingNeeded <= 0) break;
       const take = Math.min(b.qty_remaining, remainingNeeded);
       allocations.push({ batch_id: b.id, qty: take, unit_cost: b.unit_cost });
+      if (reservedByBatch) reservedByBatch.set(b.id, (reservedByBatch.get(b.id) ?? 0) + take);
       remainingNeeded -= take;
     }
 
@@ -168,236 +182,281 @@ export class SalesService {
    */
   async createSale(input: CreateSaleInput, userId: number, shiftId: number): Promise<Sale> {
     const db = this.getDb();
-    let createdSaleId = 0;
+    let createdSale!: Sale;
 
     const saleTx = db.transaction(() => {
-      // 1. التحقق من أن الوردية والمستخدم متاحان وصحيحان
-      const effectiveUserId = resolveUserId(db, userId);
-      const effectiveShiftId = resolveShiftId(db, shiftId, effectiveUserId);
+      createdSale = this.createSaleSync(input, userId, shiftId, db);
+    });
 
-      // 2. قراءة إعداد السماح بالبيع مع رصيد صفر والضريبة
-      const zeroStockSetting = db
-        .prepare("SELECT value FROM settings WHERE key = 'allow_zero_stock_sale'")
-        .get() as { value: string } | undefined;
-      const allowZeroStock = zeroStockSetting?.value === '1';
+    saleTx();
+    return createdSale;
+  }
 
-      const taxRateSetting = db
-        .prepare("SELECT value FROM settings WHERE key = 'tax_rate'")
-        .get() as { value: string } | undefined;
-      const taxRate = parseFloat(taxRateSetting?.value ?? '0');
+  /**
+   * النسخة المتزامنة لإنشاء الفاتورة داخل Transaction قائم (تستخدمها عملية الاستبدال الذرية)
+   */
+  createSaleSync(
+    input: CreateSaleInput,
+    userId: number,
+    shiftId: number,
+    txDb?: Database.Database,
+    options?: { cashMovementOverrideAmount?: number }
+  ): Sale {
+    const db = txDb ?? this.getDb();
 
-      // 3. زيادة عداد الفواتير والحصول على seq_no و invoice_no
-      db.prepare(`
-        INSERT INTO counters (name, value) VALUES ('sale_seq', 1)
-        ON CONFLICT(name) DO UPDATE SET value = value + 1
-      `).run();
+    // 1. التحقق من أن الوردية والمستخدم متاحان وصحيحان
+    const effectiveUserId = resolveUserId(db, userId);
+    const effectiveShiftId = resolveShiftId(db, shiftId, effectiveUserId);
 
-      const seqRow = db
-        .prepare("SELECT value FROM counters WHERE name = 'sale_seq'")
-        .get() as { value: number };
-      const seqNo = seqRow.value;
-      const invoiceNo = `INV-${String(seqNo).padStart(5, '0')}`;
-      const saleUuid = crypto.randomUUID();
+    // 2. قراءة إعداد السماح بالبيع مع رصيد صفر والضريبة
+    const zeroStockSetting = db
+      .prepare("SELECT value FROM settings WHERE key = 'allow_zero_stock_sale'")
+      .get() as { value: string } | undefined;
+    const allowZeroStock = zeroStockSetting?.value === '1';
 
-      // 4. معالجة بنود السلة و FEFO
-      let subtotal = 0;
-      const processedItems: Array<{
-        variant_id: number;
-        batch_id: number;
-        product_name: string;
-        variant_name: string | null;
-        qty: number;
-        unit_price: number;
-        unit_cost: number;
-        discount_amount: number;
-        line_total: number;
-      }> = [];
+    const taxRateSetting = db
+      .prepare("SELECT value FROM settings WHERE key = 'tax_rate'")
+      .get() as { value: string } | undefined;
+    const taxRate = parseFloat(taxRateSetting?.value ?? '0');
 
-      for (const item of input.items) {
-        // جلب تفاصيل الـ variant واسم المنتج
-        const variantRow = db
-          .prepare(`
-            SELECT v.id, v.sale_price, v.name as variant_name, p.name_ar as product_name
-            FROM product_variants v
-            JOIN products p ON v.product_id = p.id
-            WHERE v.id = ?
-          `)
-          .get(item.variant_id) as
-          | { id: number; sale_price: number; variant_name: string | null; product_name: string }
-          | undefined;
+    // 3. زيادة عداد الفواتير والحصول على seq_no و invoice_no
+    db.prepare(`
+      INSERT INTO counters (name, value) VALUES ('sale_seq', 1)
+      ON CONFLICT(name) DO UPDATE SET value = value + 1
+    `).run();
 
-        if (!variantRow) {
-          throw new Error(`الصنف رقم ${item.variant_id} غير موجود`);
-        }
+    const seqRow = db
+      .prepare("SELECT value FROM counters WHERE name = 'sale_seq'")
+      .get() as { value: number };
+    const seqNo = seqRow.value;
+    const invoiceNo = `INV-${String(seqNo).padStart(5, '0')}`;
+    const saleUuid = crypto.randomUUID();
 
-        const unitPrice = item.unit_price ?? variantRow.sale_price;
-        const discountOnItem = item.discount_amount ?? 0;
+    // 4. معالجة بنود السلة و FEFO مع تتبع الحجز المسبق لنفس الدفعة داخل الفاتورة
+    const reservedByBatch = new Map<number, number>();
+    let subtotal = 0;
+    const processedItems: Array<{
+      variant_id: number;
+      batch_id: number;
+      product_name: string;
+      variant_name: string | null;
+      qty: number;
+      unit_price: number;
+      unit_cost: number;
+      discount_amount: number;
+      line_total: number;
+    }> = [];
 
-        // توزيع الكمية على الدفعات حسب FEFO
-        const batchAllocations = this.allocateBatchesFEFO(
-          item.variant_id,
-          item.qty,
-          allowZeroStock,
-          db
-        );
+    for (const item of input.items) {
+      const variantRow = db
+        .prepare(`
+          SELECT v.id, v.sale_price, v.name as variant_name, p.name_ar as product_name
+          FROM product_variants v
+          JOIN products p ON v.product_id = p.id
+          WHERE v.id = ?
+        `)
+        .get(item.variant_id) as
+        | { id: number; sale_price: number; variant_name: string | null; product_name: string }
+        | undefined;
 
-        for (const alloc of batchAllocations) {
-          const allocRatio = alloc.qty / item.qty;
-          const allocDiscount = Math.round(discountOnItem * allocRatio);
-          const lineTotal = Math.max(0, alloc.qty * unitPrice - allocDiscount);
-          subtotal += lineTotal;
-
-          processedItems.push({
-            variant_id: item.variant_id,
-            batch_id: alloc.batch_id,
-            product_name: variantRow.product_name,
-            variant_name: variantRow.variant_name,
-            qty: alloc.qty,
-            unit_price: unitPrice,
-            unit_cost: alloc.unit_cost,
-            discount_amount: allocDiscount,
-            line_total: lineTotal,
-          });
-        }
+      if (!variantRow) {
+        throw new Error(`الصنف رقم ${item.variant_id} غير موجود`);
       }
 
-      // 5. حساب الإجماليات
-      const globalDiscount = input.discount_amount ?? 0;
-      const subtotalAfterDiscount = Math.max(0, subtotal - globalDiscount);
-      const taxAmount = taxRate > 0 ? Math.round((subtotalAfterDiscount * taxRate) / 100) : 0;
-      const totalAmount = subtotalAfterDiscount + taxAmount;
+      const unitPrice = item.unit_price ?? variantRow.sale_price;
+      const discountOnItem = item.discount_amount ?? 0;
 
-      // 6. التحقق من المدفوعات والبيع الآجل
-      const totalPaid = input.payments.reduce((acc, p) => acc + p.amount, 0);
-      if (totalPaid < totalAmount) {
-        throw new Error(
-          `المبلغ المدفوع (${totalPaid / 100} ج.م) أقل من إجمالي الفاتورة (${totalAmount / 100} ج.م)`
-        );
-      }
-
-      // التحقق من حساب العميل والحد الائتماني عند وجود دفع آجل
-      const creditPayments = input.payments.filter((p) => p.method === 'credit');
-      const totalCreditAmount = creditPayments.reduce((acc, p) => acc + p.amount, 0);
-
-      if (totalCreditAmount > 0) {
-        if (!input.customer_id) {
-          throw new Error('لا يمكن إتمام البيع الآجل دون تحديد عميل مسجل في النظام');
-        }
-
-        const customer = db
-          .prepare('SELECT id, name, balance, credit_limit FROM customers WHERE id = ?')
-          .get(input.customer_id) as
-          | { id: number; name: string; balance: number; credit_limit: number }
-          | undefined;
-
-        if (!customer) {
-          throw new Error(`العميل رقم ${input.customer_id} غير موجود في النظام`);
-        }
-
-        if (customer.credit_limit > 0 && customer.balance + totalCreditAmount > customer.credit_limit) {
-          const availableCredit = Math.max(0, customer.credit_limit - customer.balance);
-          throw new Error(
-            `المبلغ الآجل المطلوب (${totalCreditAmount / 100} ج.م) يتجاوز الحد الائتماني المتاح للعميل (${availableCredit / 100} ج.م من أصل ${customer.credit_limit / 100} ج.م)`
-          );
-        }
-
-        // زيادة رصيد العميل المدين
-        db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?').run(
-          totalCreditAmount,
-          input.customer_id
-        );
-      }
-
-      // 7. إدراج رأس الفاتورة
-      const insertSaleStmt = db.prepare(`
-        INSERT INTO sales (
-          uuid, seq_no, invoice_no, user_id, shift_id, customer_id,
-          subtotal, discount_amount, tax_amount, total, status, notes, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, datetime('now'))
-      `);
-
-      const saleResult = insertSaleStmt.run(
-        saleUuid,
-        seqNo,
-        invoiceNo,
-        effectiveUserId,
-        effectiveShiftId,
-        input.customer_id ?? null,
-        subtotal,
-        globalDiscount,
-        taxAmount,
-        totalAmount,
-        input.notes ?? null
+      const batchAllocations = this.allocateBatchesFEFO(
+        item.variant_id,
+        item.qty,
+        allowZeroStock,
+        db,
+        reservedByBatch
       );
-      createdSaleId = Number(saleResult.lastInsertRowid);
 
-      // 8. إدراج بنود الفاتورة وحركات المخزون
-      const insertItemStmt = db.prepare(`
-        INSERT INTO sale_items (
-          sale_id, variant_id, batch_id, product_name, variant_name,
-          qty, unit_price, unit_cost, discount_amount, line_total
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
+      for (const alloc of batchAllocations) {
+        const allocRatio = alloc.qty / item.qty;
+        const allocDiscount = Math.round(discountOnItem * allocRatio);
+        const lineTotal = Math.max(0, Math.round(alloc.qty * unitPrice) - allocDiscount);
+        subtotal += lineTotal;
 
-      const insertMovementStmt = db.prepare(`
-        INSERT INTO stock_movements (
-          batch_id, type, qty, ref_type, ref_id, user_id, note, created_at
-        ) VALUES (?, 'sale', ?, 'sale', ?, ?, ?, datetime('now'))
-      `);
+        processedItems.push({
+          variant_id: item.variant_id,
+          batch_id: alloc.batch_id,
+          product_name: variantRow.product_name,
+          variant_name: variantRow.variant_name,
+          qty: alloc.qty,
+          unit_price: unitPrice,
+          unit_cost: alloc.unit_cost,
+          discount_amount: allocDiscount,
+          line_total: lineTotal,
+        });
+      }
+    }
 
-      for (const pItem of processedItems) {
-        insertItemStmt.run(
-          createdSaleId,
-          pItem.variant_id,
-          pItem.batch_id,
-          pItem.product_name,
-          pItem.variant_name,
-          pItem.qty,
-          pItem.unit_price,
-          pItem.unit_cost,
-          pItem.discount_amount,
-          pItem.line_total
+    // 5. حساب الإجماليات
+    const globalDiscount = input.discount_amount ?? 0;
+    const subtotalAfterDiscount = Math.max(0, subtotal - globalDiscount);
+    const taxAmount = taxRate > 0 ? Math.round((subtotalAfterDiscount * taxRate) / 100) : 0;
+    const totalAmount = subtotalAfterDiscount + taxAmount;
+
+    // 6. التحقق من المدفوعات والبيع الآجل
+    const totalPaid = input.payments.reduce((acc, p) => acc + p.amount, 0);
+    if (totalPaid < totalAmount) {
+      throw new Error(
+        `المبلغ المدفوع (${totalPaid / 100} ج.م) أقل من إجمالي الفاتورة (${totalAmount / 100} ج.م)`
+      );
+    }
+
+    const creditPayments = input.payments.filter((p) => p.method === 'credit');
+    const totalCreditAmount = creditPayments.reduce((acc, p) => acc + p.amount, 0);
+    const nonCreditPaid = totalPaid - totalCreditAmount;
+    const maxAllowedCredit = Math.max(0, totalAmount - nonCreditPaid);
+    if (totalCreditAmount > maxAllowedCredit && nonCreditPaid > 0) {
+      throw new Error(
+        `قيمة الآجل (${totalCreditAmount / 100}) تتجاوز المتبقي من الفاتورة (${maxAllowedCredit / 100})`
+      );
+    }
+
+    if (totalCreditAmount > 0) {
+      if (!input.customer_id) {
+        throw new Error('لا يمكن إتمام البيع الآجل دون تحديد عميل مسجل في النظام');
+      }
+
+      const customer = db
+        .prepare('SELECT id, name, balance, credit_limit FROM customers WHERE id = ?')
+        .get(input.customer_id) as
+        | { id: number; name: string; balance: number; credit_limit: number }
+        | undefined;
+
+      if (!customer) {
+        throw new Error(`العميل رقم ${input.customer_id} غير موجود في النظام`);
+      }
+
+      if (customer.credit_limit > 0 && customer.balance + totalCreditAmount > customer.credit_limit) {
+        const availableCredit = Math.max(0, customer.credit_limit - customer.balance);
+        throw new Error(
+          `المبلغ الآجل المطلوب (${totalCreditAmount / 100} ج.م) يتجاوز الحد الائتماني المتاح للعميل (${availableCredit / 100} ج.م من أصل ${customer.credit_limit / 100} ج.م)`
         );
+      }
 
-        // حركة خصم سالبة بالمخزون (الـ Trigger يحدث qty_remaining تلقائياً)
-        insertMovementStmt.run(
-          pItem.batch_id,
-          -Math.abs(pItem.qty),
-          createdSaleId,
+      db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?').run(
+        totalCreditAmount,
+        input.customer_id
+      );
+    }
+
+    // 7. إدراج رأس الفاتورة
+    const insertSaleStmt = db.prepare(`
+      INSERT INTO sales (
+        uuid, seq_no, invoice_no, user_id, shift_id, customer_id,
+        subtotal, discount_amount, tax_amount, total, status, notes, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, datetime('now'))
+    `);
+
+    const saleResult = insertSaleStmt.run(
+      saleUuid,
+      seqNo,
+      invoiceNo,
+      effectiveUserId,
+      effectiveShiftId,
+      input.customer_id ?? null,
+      subtotal,
+      globalDiscount,
+      taxAmount,
+      totalAmount,
+      input.notes ?? null
+    );
+    const createdSaleId = Number(saleResult.lastInsertRowid);
+
+    // 8. إدراج بنود الفاتورة وحركات المخزون
+    const insertItemStmt = db.prepare(`
+      INSERT INTO sale_items (
+        sale_id, variant_id, batch_id, product_name, variant_name,
+        qty, unit_price, unit_cost, discount_amount, line_total
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const insertMovementStmt = db.prepare(`
+      INSERT INTO stock_movements (
+        batch_id, type, qty, ref_type, ref_id, user_id, note, created_at
+      ) VALUES (?, 'sale', ?, 'sale', ?, ?, ?, datetime('now'))
+    `);
+
+    for (const pItem of processedItems) {
+      insertItemStmt.run(
+        createdSaleId,
+        pItem.variant_id,
+        pItem.batch_id,
+        pItem.product_name,
+        pItem.variant_name,
+        pItem.qty,
+        pItem.unit_price,
+        pItem.unit_cost,
+        pItem.discount_amount,
+        pItem.line_total
+      );
+
+      insertMovementStmt.run(
+        pItem.batch_id,
+        -Math.abs(pItem.qty),
+        createdSaleId,
+        effectiveUserId,
+        `مبيعات فاتورة #${invoiceNo}`
+      );
+    }
+
+    // 9. إدراج المدفوعات وحركات الخزنة مع خصم الفكة المردودة للعميل لمنع تضخم رصيد الدرج
+    const insertPaymentStmt = db.prepare(`
+      INSERT INTO sale_payments (sale_id, method, amount)
+      VALUES (?, ?, ?)
+    `);
+
+    const insertCashMovementStmt = db.prepare(`
+      INSERT INTO cash_movements (
+        shift_id, user_id, type, amount, ref_type, ref_id, note, created_at
+      ) VALUES (?, ?, 'sale', ?, 'sale', ?, ?, datetime('now'))
+    `);
+
+    const changeDue = Math.max(0, totalPaid - totalAmount);
+    let remainingChangeToDeduct = changeDue;
+
+    for (const p of input.payments) {
+      let recordedAmount = p.amount;
+      if (p.method === 'cash' && remainingChangeToDeduct > 0) {
+        const deduct = Math.min(recordedAmount, remainingChangeToDeduct);
+        recordedAmount -= deduct;
+        remainingChangeToDeduct -= deduct;
+      }
+      insertPaymentStmt.run(createdSaleId, p.method, recordedAmount);
+
+      if (p.method === 'cash' && options?.cashMovementOverrideAmount === undefined && recordedAmount > 0) {
+        insertCashMovementStmt.run(
+          effectiveShiftId,
           effectiveUserId,
-          `مبيعات فاتورة #${invoiceNo}`
+          recordedAmount,
+          createdSaleId,
+          `مبيعات فاتورة نقدي #${invoiceNo}`
         );
       }
+    }
 
-      // 9. إدراج المدفوعات وحركات الخزنة
-      const insertPaymentStmt = db.prepare(`
-        INSERT INTO sale_payments (sale_id, method, amount)
-        VALUES (?, ?, ?)
-      `);
+    if (
+      options?.cashMovementOverrideAmount !== undefined &&
+      options.cashMovementOverrideAmount > 0
+    ) {
+      insertCashMovementStmt.run(
+        effectiveShiftId,
+        effectiveUserId,
+        options.cashMovementOverrideAmount,
+        createdSaleId,
+        `فارق نقدي لاستبدال فاتورة #${invoiceNo}`
+      );
+    }
 
-      const insertCashMovementStmt = db.prepare(`
-        INSERT INTO cash_movements (
-          shift_id, user_id, type, amount, ref_type, ref_id, note, created_at
-        ) VALUES (?, ?, 'sale', ?, 'sale', ?, ?, datetime('now'))
-      `);
-
-      for (const p of input.payments) {
-        insertPaymentStmt.run(createdSaleId, p.method, p.amount);
-
-        // إذا كان الدفع نقدياً، نسجل حركة بالخزنة
-        if (p.method === 'cash') {
-          insertCashMovementStmt.run(
-            effectiveShiftId,
-            effectiveUserId,
-            p.amount,
-            createdSaleId,
-            `مبيعات فاتورة نقدي #${invoiceNo}`
-          );
-        }
-      }
-
-      // 10. تسجيل الرقابة والتدقيق
-      this.auditService.log({
+    // 10. تسجيل الرقابة والتدقيق
+    this.auditService.log(
+      {
         userId: effectiveUserId,
         action: 'CREATE_SALE',
         entityType: 'sales',
@@ -407,10 +466,10 @@ export class SalesService {
           total: totalAmount,
           items_count: processedItems.length,
         },
-      });
-    });
+      },
+      db
+    );
 
-    saleTx();
     return this.getSaleById(createdSaleId)!;
   }
 
@@ -679,6 +738,16 @@ export class SalesService {
       }
       if (sale.status !== 'completed') {
         throw new Error('لا يمكن إلغاء سوى الفواتير المكتملة فقط');
+      }
+
+      // منع إلغاء أي فاتورة سُجلت عليها مرتجعات سابقة لمنع مضاعفة الاسترداد والمخزون
+      const existingReturns = db
+        .prepare('SELECT COUNT(*) as cnt FROM returns WHERE sale_id = ?')
+        .get(saleId) as { cnt: number };
+      if (existingReturns && existingReturns.cnt > 0) {
+        throw new Error(
+          'لا يمكن إلغاء هذه الفاتورة لوجود مرتجعات مسجلة عليها بالفعل؛ يرجى استكمال الإرجاع عبر شاشة المرتجعات فقط'
+        );
       }
 
       // 1. تحديث حالة الفاتورة إلى voided

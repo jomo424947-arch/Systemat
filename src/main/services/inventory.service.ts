@@ -35,9 +35,9 @@ function resolveUserId(db: Database.Database, userId?: number | null): number {
 
   try {
     db.prepare(`
-      INSERT OR IGNORE INTO users (id, username, password_hash, display_name, role, is_active, created_at)
-      VALUES (1, 'system', 'system', 'نظام موبيكس', 'admin', 1, datetime('now'))
-    `).run();
+      INSERT OR IGNORE INTO users (id, uuid, username, password_hash, display_name, role, is_active, created_at)
+      VALUES (1, ?, 'system', 'DISABLED_SYSTEM', 'نظام سيستمات', 'owner', 1, datetime('now'))
+    `).run(crypto.randomUUID());
     return 1;
   } catch {
     return 1;
@@ -67,7 +67,9 @@ export class InventoryService {
     const db = txDb ?? this.getDb();
     const existing = db
       .prepare(
-        'SELECT * FROM batches WHERE variant_id = ? ORDER BY id DESC LIMIT 1'
+        `SELECT * FROM batches
+         WHERE variant_id = ? AND (expiry_date IS NULL OR expiry_date >= date('now'))
+         ORDER BY id DESC LIMIT 1`
       )
       .get(variantId) as Batch | undefined;
 

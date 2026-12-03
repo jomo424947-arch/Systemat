@@ -20,6 +20,7 @@ import { GlassIcon } from '../../components/common/GlassIcon';
 import { formatMoney } from '../../../shared/utils/money';
 import { sounds } from '../../lib/sounds';
 import { useToast } from '../../components/common/ToastContext';
+import { useUser } from '../../lib/UserContext';
 import { MESSAGES } from '../../lib/messages';
 
 interface CashMovement {
@@ -32,7 +33,13 @@ interface CashMovement {
 
 export function CashScreen(): React.ReactElement {
   const { success: toastSuccess, error: toastError } = useToast();
+  const { currentUser } = useUser();
+  const currentUserId = currentUser?.id ?? 1;
+  const isCashier = currentUser?.role === 'cashier';
+
   const [activeShift, setActiveShift] = useState<any | null>(null);
+  const [shiftHistory, setShiftHistory] = useState<any[]>([]);
+  const [activeSubTab, setActiveSubTab] = useState<'current' | 'history'>('current');
   const [isLoading, setIsLoading] = useState(false);
   const [movements, setMovements] = useState<CashMovement[]>([]);
 
@@ -42,6 +49,7 @@ export function CashScreen(): React.ReactElement {
   // نوافذ العمليات
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [isDepositModalOpen, setIsDepositModalOpen] = useState(false);
+  const [isWithdrawalModalOpen, setIsWithdrawalModalOpen] = useState(false);
   const [isCloseShiftModalOpen, setIsCloseShiftModalOpen] = useState(false);
 
   // حقول المصروف
@@ -52,6 +60,10 @@ export function CashScreen(): React.ReactElement {
   // حقول الإيداع
   const [depositAmountStr, setDepositAmountStr] = useState('');
   const [depositReason, setDepositReason] = useState('تغذية فكة إضافية للدرج');
+
+  // حقول السحب للخزنة (Cash Drop)
+  const [withdrawalAmountStr, setWithdrawalAmountStr] = useState('');
+  const [withdrawalReason, setWithdrawalReason] = useState('توريد نقدي للخزنة الرئيسية');
 
   // حقول إغلاق الوردية
   const [countedCashStr, setCountedCashStr] = useState('');
@@ -64,11 +76,10 @@ export function CashScreen(): React.ReactElement {
       if (!electron) return;
 
       if (electron.getActiveShift) {
-        const shiftRes = await electron.getActiveShift();
+        const shiftRes = await electron.getActiveShift(currentUserId);
         if (shiftRes?.success && shiftRes.data) {
           setActiveShift(shiftRes.data);
 
-          // جلب حركات النقدية للوردية
           if (electron.getCashMovements) {
             const movRes = await electron.getCashMovements({ shift_id: shiftRes.data.id });
             if (movRes?.success && Array.isArray(movRes.data)) {
@@ -80,6 +91,13 @@ export function CashScreen(): React.ReactElement {
         } else {
           setActiveShift(null);
           setMovements([]);
+        }
+      }
+
+      if (electron.getShiftHistory) {
+        const histRes = await electron.getShiftHistory({ limit: 30 });
+        if (histRes?.success && Array.isArray(histRes.data)) {
+          setShiftHistory(histRes.data);
         }
       }
     } catch (err: any) {
@@ -124,7 +142,7 @@ export function CashScreen(): React.ReactElement {
 
     try {
       const electron = (window as any).electron;
-      const res = await electron.openShift(1, Math.round(val * 100), 'بداية وردية جديدة');
+      const res = await electron.openShift(currentUserId, Math.round(val * 100), 'بداية وردية جديدة');
       if (res?.success) {
         sounds.playSaleSuccess();
         toastSuccess('تم افتتاح الوردية بنجاح');
@@ -142,7 +160,11 @@ export function CashScreen(): React.ReactElement {
   const handleOpenDrawer = async () => {
     try {
       const electron = (window as any).electron;
-      await electron?.openCashDrawer?.(activeShift?.id, 1, 'فتح يدوي من الشاشة');
+      const res = await electron?.openCashDrawer?.(activeShift?.id, currentUserId, 'فتح يدوي من الشاشة');
+      if (res && !res.success) {
+        toastError(res.error || 'فتح درج النقدية بدون بيع يتطلب صلاحية المدير');
+        return;
+      }
       sounds.playCashRegister();
       toastSuccess('تم إرسال أمر فتح درج النقدية');
     } catch {
@@ -161,7 +183,7 @@ export function CashScreen(): React.ReactElement {
     }
 
     const piasters = Math.round(val * 100);
-    if (piasters > currentDrawerCash) {
+    if (!isCashier && piasters > currentDrawerCash) {
       sounds.playError();
       toastError('رصيد الدرج النقدي الحالي غير كافٍ لصرف هذا المبلغ');
       return;
@@ -171,7 +193,7 @@ export function CashScreen(): React.ReactElement {
       const electron = (window as any).electron;
       const res = await electron.recordExpense({
         shift_id: activeShift.id,
-        user_id: 1,
+        user_id: currentUserId,
         category: expenseCategory,
         amount: piasters,
         note: expenseNotes.trim() || undefined,
@@ -207,7 +229,7 @@ export function CashScreen(): React.ReactElement {
       const electron = (window as any).electron;
       const res = await electron.depositCash(
         activeShift.id,
-        1,
+        currentUserId,
         Math.round(val * 100),
         depositReason.trim()
       );
@@ -227,6 +249,40 @@ export function CashScreen(): React.ReactElement {
     }
   };
 
+  // تسجيل سحب نقدي للخزنة الرئيسية (Cash Drop)
+  const handleRecordWithdrawal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = parseFloat(withdrawalAmountStr);
+    if (isNaN(val) || val <= 0) {
+      sounds.playError();
+      toastError('يرجى إدخال مبلغ سحب صحيح');
+      return;
+    }
+
+    try {
+      const electron = (window as any).electron;
+      const res = await electron.withdrawCash(
+        activeShift.id,
+        currentUserId,
+        Math.round(val * 100),
+        withdrawalReason.trim()
+      );
+
+      if (res?.success) {
+        sounds.playSaleSuccess();
+        toastSuccess('تم تسجيل السحب النقدي للخزنة الرئيسية بنجاح');
+        setIsWithdrawalModalOpen(false);
+        setWithdrawalAmountStr('');
+        fetchShiftData();
+      } else {
+        throw new Error(res?.error || 'فشل تسجيل السحب النقدي');
+      }
+    } catch (err: any) {
+      sounds.playError();
+      toastError(err.message || 'حدث خطأ أثناء تسجيل السحب');
+    }
+  };
+
   // إغلاق الوردية
   const handleCloseShift = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,7 +299,7 @@ export function CashScreen(): React.ReactElement {
         activeShift.id,
         Math.round(counted * 100),
         closeNotes.trim() || undefined,
-        1
+        currentUserId
       );
 
       if (res?.success) {
@@ -280,7 +336,7 @@ export function CashScreen(): React.ReactElement {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
+    <div className="resp-screen-root" style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
       {/* إذا كانت الوردية مغلقة */}
       {!activeShift ? (
         <div
@@ -291,23 +347,23 @@ export function CashScreen(): React.ReactElement {
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            backgroundColor: '#161B22',
-            border: '1px solid #262E3D',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-light)',
             padding: 40,
             gap: 20,
           }}
         >
           <GlassIcon icon={Lock} size="xl" variant="gold" glow />
           <div style={{ textAlign: 'center' }}>
-            <h2 style={{ fontSize: 24, fontWeight: 800, color: '#F8FAFC', margin: '0 0 8px 0' }}>
+            <h2 style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-main)', margin: '0 0 8px 0' }}>
               الوردية مغلقة حالياً
             </h2>
-            <p style={{ color: '#94A3B8', fontSize: 14, margin: 0, maxWidth: 450 }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: 0, maxWidth: 450 }}>
               لبدء عمليات البيع واستلام النقدية في الدرج وتتبع المبيعات بدقة، يرجى إدخال الرصيد الافتتاحي وافتتاح الوردية.
             </p>
           </div>
 
-          <form onSubmit={handleOpenShift} style={{ display: 'flex', gap: 12, width: '100%', maxWidth: 420 }}>
+          <form onSubmit={handleOpenShift} style={{ display: 'flex', gap: 12, width: '100%', maxWidth: 420, flexWrap: 'wrap' }}>
             <Input
               type="number"
               step="any"
@@ -324,33 +380,33 @@ export function CashScreen(): React.ReactElement {
         </div>
       ) : (
         <>
-          {/* كروت المؤشرات العلوية */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
+          {/* كروت المؤشرات العلوية (مع تفعيل وضع العد الأعمى للكاشير لمنع كشف الرصيد المتوقع) */}
+          <div className="resp-grid-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
             <div
               className="glass-card"
-              style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+              style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
             >
-              <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>نقدية الدرج الحالية</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
-                {formatMoney(currentDrawerCash)}
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>نقدية الدرج المتوقعة</div>
+              <div style={{ fontSize: isCashier ? 14 : 24, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
+                {isCashier ? 'مخفي (وضع العد الأعمى)' : formatMoney(currentDrawerCash)}
               </div>
             </div>
 
             <div
               className="glass-card"
-              style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+              style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
             >
-              <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>إجمالي مبيعات الكاش</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#10B981', marginTop: 4 }}>
-                {formatMoney(totalSalesCash)}
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>إجمالي مبيعات الكاش</div>
+              <div style={{ fontSize: isCashier ? 14 : 24, fontWeight: 800, color: '#10B981', marginTop: 4 }}>
+                {isCashier ? 'مخفي حتى الإغلاق' : formatMoney(totalSalesCash)}
               </div>
             </div>
 
             <div
               className="glass-card"
-              style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+              style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
             >
-              <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>المصروفات والسحوبات</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>المصروفات والسحوبات</div>
               <div style={{ fontSize: 24, fontWeight: 800, color: '#EF4444', marginTop: 4 }}>
                 {formatMoney(totalExpenses)}
               </div>
@@ -358,16 +414,16 @@ export function CashScreen(): React.ReactElement {
 
             <div
               className="glass-card"
-              style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+              style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
             >
-              <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>الرصيد الافتتاحي</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>الرصيد الافتتاحي</div>
               <div style={{ fontSize: 24, fontWeight: 800, color: '#38BDF8', marginTop: 4 }}>
                 {formatMoney(activeShift.opening_balance || 0)}
               </div>
             </div>
           </div>
 
-          {/* شريط الإجراءات السريعة */}
+          {/* شريط الإجراءات السريعة + تبديل بين الحركات وسجل الورديات السابقة */}
           <div
             className="glass-card"
             style={{
@@ -375,18 +431,36 @@ export function CashScreen(): React.ReactElement {
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              backgroundColor: '#161B22',
-              border: '1px solid #262E3D',
+              flexWrap: 'wrap',
+              gap: 10,
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-light)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <span className="badge badge-success">الوردية #{activeShift.id} مفتوحة نشطة</span>
-              <span style={{ fontSize: 13, color: '#94A3B8' }}>
+              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                 افتتحت في: {activeShift.opened_at?.slice(0, 16)}
               </span>
+              <div style={{ display: 'flex', gap: 4, marginRight: 8 }}>
+                <Button
+                  variant={activeSubTab === 'current' ? 'primary' : 'secondary'}
+                  onClick={() => setActiveSubTab('current')}
+                  style={{ height: 32, padding: '0 12px', fontSize: 12 }}
+                >
+                  حركات الوردية
+                </Button>
+                <Button
+                  variant={activeSubTab === 'history' ? 'primary' : 'secondary'}
+                  onClick={() => setActiveSubTab('history')}
+                  style={{ height: 32, padding: '0 12px', fontSize: 12 }}
+                >
+                  سجل الورديات ({shiftHistory.length})
+                </Button>
+              </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Button
                 variant="secondary"
                 onClick={() => fetchShiftData()}
@@ -396,22 +470,40 @@ export function CashScreen(): React.ReactElement {
                 <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
               </Button>
 
-              <Button variant="secondary" onClick={handleOpenDrawer} style={{ height: 42, padding: '0 16px' }}>
-                <Printer size={16} />
-                <span>فتح الدرج</span>
-              </Button>
+              {!isCashier && (
+                <Button variant="secondary" onClick={handleOpenDrawer} style={{ height: 42, padding: '0 14px' }}>
+                  <Printer size={16} />
+                  <span>فتح الدرج</span>
+                </Button>
+              )}
 
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  sounds.playClick();
-                  setIsDepositModalOpen(true);
-                }}
-                style={{ height: 42, padding: '0 16px' }}
-              >
-                <Plus size={16} />
-                <span>إيداع فكة للدرج</span>
-              </Button>
+              {!isCashier && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    sounds.playClick();
+                    setIsDepositModalOpen(true);
+                  }}
+                  style={{ height: 42, padding: '0 14px' }}
+                >
+                  <Plus size={16} />
+                  <span>إيداع</span>
+                </Button>
+              )}
+
+              {!isCashier && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    sounds.playClick();
+                    setIsWithdrawalModalOpen(true);
+                  }}
+                  style={{ height: 42, padding: '0 14px' }}
+                >
+                  <TrendingDown size={16} />
+                  <span>سحب للخزنة</span>
+                </Button>
+              )}
 
               <Button
                 variant="secondary"
@@ -446,8 +538,8 @@ export function CashScreen(): React.ReactElement {
               flex: 1,
               padding: 0,
               overflow: 'hidden',
-              backgroundColor: '#161B22',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-light)',
               display: 'flex',
               flexDirection: 'column',
             }}
@@ -455,18 +547,68 @@ export function CashScreen(): React.ReactElement {
             <div
               style={{
                 padding: '14px 20px',
-                borderBottom: '1px solid #262E3D',
-                backgroundColor: '#1C222D',
+                borderBottom: '1px solid var(--border-light)',
+                backgroundColor: 'var(--bg-surface-soft)',
                 fontWeight: 700,
                 fontSize: 15,
-                color: '#F8FAFC',
+                color: 'var(--text-main)',
               }}
             >
-              سجل حركات الخزنة والدرج للوردية الحالية
+              {activeSubTab === 'history'
+                ? 'سجل الورديات السابقة وتقارير الإغلاق (Z-Reports)'
+                : 'سجل حركات الخزنة والدرج للوردية الحالية'}
             </div>
 
-            <div style={{ overflowY: 'auto', flex: 1 }}>
-              {movements.length === 0 ? (
+            <div className="resp-table-scroll" style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
+              {activeSubTab === 'history' ? (
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
+                  <thead>
+                    <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1.5px solid var(--border-light)' }}>
+                      <th style={{ padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>#</th>
+                      <th style={{ padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>الكاشير</th>
+                      <th style={{ padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>الافتتاح</th>
+                      <th style={{ padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>المتوقع</th>
+                      <th style={{ padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>الفعلي</th>
+                      <th style={{ padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>الفارق</th>
+                      <th style={{ padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>الحالة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shiftHistory.map((sh) => (
+                      <tr key={sh.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                        <td style={{ padding: '10px 16px', fontWeight: 700 }}>#{sh.id}</td>
+                        <td style={{ padding: '10px 16px' }}>{sh.cashier_name || '---'}</td>
+                        <td style={{ padding: '10px 16px' }}>{formatMoney(sh.opening_balance || 0)}</td>
+                        <td style={{ padding: '10px 16px' }}>
+                          {sh.status === 'closed' ? formatMoney(sh.expected_balance || 0) : '---'}
+                        </td>
+                        <td style={{ padding: '10px 16px' }}>
+                          {sh.status === 'closed' ? formatMoney(sh.closing_balance || 0) : '---'}
+                        </td>
+                        <td
+                          style={{
+                            padding: '10px 16px',
+                            fontWeight: 700,
+                            color:
+                              (sh.difference || 0) < 0
+                                ? '#EF4444'
+                                : (sh.difference || 0) > 0
+                                ? '#10B981'
+                                : 'var(--text-muted)',
+                          }}
+                        >
+                          {sh.status === 'closed' ? formatMoney(sh.difference || 0) : '---'}
+                        </td>
+                        <td style={{ padding: '10px 16px' }}>
+                          <span className={sh.status === 'open' ? 'badge badge-success' : 'badge badge-neutral'}>
+                            {sh.status === 'open' ? 'مفتوحة' : 'مغلقة'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : movements.length === 0 ? (
                 <div
                   style={{
                     display: 'flex',
@@ -475,30 +617,30 @@ export function CashScreen(): React.ReactElement {
                     justifyContent: 'center',
                     padding: 48,
                     gap: 12,
-                    color: '#94A3B8',
+                    color: 'var(--text-muted)',
                   }}
                 >
-                  <Coins size={42} style={{ color: '#FFB800', opacity: 0.7 }} />
-                  <div style={{ fontSize: 16, fontWeight: 700, color: '#F8FAFC' }}>لا توجد حركات نقدية مسجلة في هذه الوردية بعد</div>
-                  <div style={{ fontSize: 13, color: '#94A3B8' }}>
+                  <Coins size={42} style={{ color: 'var(--color-primary)', opacity: 0.7 }} />
+                  <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-main)' }}>لا توجد حركات نقدية مسجلة في هذه الوردية بعد</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                     تظهر هنا المبيعات النقدية والمصروفات والإيداعات لحظة بلحظة
                   </div>
                 </div>
               ) : (
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
                   <thead>
-                    <tr style={{ background: '#1C222D', borderBottom: '1.5px solid #262E3D' }}>
-                      <th style={{ width: '8%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>#</th>
-                      <th style={{ width: '18%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>نوع الحركة</th>
-                      <th style={{ width: '18%', padding: '12px 16px', textAlign: 'left', color: '#94A3B8', fontWeight: 600 }}>المبلغ</th>
-                      <th style={{ width: '38%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>البيان / الملاحظات</th>
-                      <th style={{ width: '18%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>الوقت</th>
+                    <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1.5px solid var(--border-light)' }}>
+                      <th style={{ width: '8%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>#</th>
+                      <th style={{ width: '18%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>نوع الحركة</th>
+                      <th style={{ width: '18%', padding: '12px 16px', textAlign: 'left', color: 'var(--text-muted)', fontWeight: 600 }}>المبلغ</th>
+                      <th style={{ width: '38%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>البيان / الملاحظات</th>
+                      <th style={{ width: '18%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>الوقت</th>
                     </tr>
                   </thead>
                   <tbody>
                     {movements.map((m, idx) => (
-                      <tr key={m.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                        <td style={{ padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>
+                      <tr key={m.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                        <td style={{ padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                           {idx + 1}
                         </td>
                         <td style={{ padding: '12px 16px' }}>
@@ -523,10 +665,10 @@ export function CashScreen(): React.ReactElement {
                         >
                           {m.type === 'sale' || m.type === 'deposit' ? '+' : '-'} {formatMoney(Math.abs(m.amount))}
                         </td>
-                        <td style={{ padding: '12px 16px', fontSize: 13, color: '#F8FAFC' }}>
+                        <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-main)' }}>
                           {m.note || '---'}
                         </td>
-                        <td style={{ padding: '12px 16px', textAlign: 'center', fontSize: 13, color: '#94A3B8' }}>
+                        <td style={{ padding: '12px 16px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
                           {m.created_at?.slice(11, 16) || '---'}
                         </td>
                       </tr>
@@ -547,7 +689,7 @@ export function CashScreen(): React.ReactElement {
         icon={<GlassIcon icon={Minus} size="sm" variant="danger" />}
         width={460}
       >
-        <form onSubmit={handleRecordExpense} style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+        <form onSubmit={handleRecordExpense} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
               المبلغ المصروف (ج.م) *
@@ -616,7 +758,7 @@ export function CashScreen(): React.ReactElement {
         icon={<GlassIcon icon={Plus} size="sm" variant="gold" />}
         width={460}
       >
-        <form onSubmit={handleRecordDeposit} style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+        <form onSubmit={handleRecordDeposit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
               المبلغ المودع (ج.م) *
@@ -659,6 +801,55 @@ export function CashScreen(): React.ReactElement {
         </form>
       </Modal>
 
+      {/* نافذة السحب النقدي للخزنة الرئيسية (Cash Drop) */}
+      <Modal
+        isOpen={isWithdrawalModalOpen}
+        onClose={() => setIsWithdrawalModalOpen(false)}
+        title="سحب نقدي / توريد للخزنة الرئيسية (Cash Drop)"
+        icon={<GlassIcon icon={TrendingDown} size="sm" variant="danger" />}
+        width={460}
+      >
+        <form onSubmit={handleRecordWithdrawal} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
+              المبلغ المسحوب *
+            </label>
+            <Input
+              type="number"
+              step="any"
+              value={withdrawalAmountStr}
+              onChange={(e) => setWithdrawalAmountStr(e.target.value)}
+              placeholder="مثال: 1000.00"
+              required
+            />
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
+              البيان / سبب التوريد
+            </label>
+            <Input
+              value={withdrawalReason}
+              onChange={(e) => setWithdrawalReason(e.target.value)}
+              placeholder="مثال: توريد نقدي للخزنة الرئيسية"
+            />
+          </div>
+          <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
+            <Button type="submit" variant="danger" style={{ flex: 1, height: 44 }}>
+              <CheckCircle2 size={16} />
+              <span>تأكيد السحب والتوريد</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setIsWithdrawalModalOpen(false)}
+              style={{ width: 100, height: 44 }}
+            >
+              إلغاء
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       {/* نافذة إغلاق الوردية والعد الأعمى */}
       <Modal
         isOpen={isCloseShiftModalOpen}
@@ -667,7 +858,7 @@ export function CashScreen(): React.ReactElement {
         icon={<GlassIcon icon={Lock} size="sm" variant="danger" />}
         width={480}
       >
-        <form onSubmit={handleCloseShift} style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+        <form onSubmit={handleCloseShift} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div
             style={{
               padding: 12,

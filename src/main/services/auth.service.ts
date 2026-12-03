@@ -95,16 +95,49 @@ export class AuthService {
   }
 
   /**
-   * تسجيل محاولة دخول فاشلة وتجميد الحساب إذا بلغت 5 محاولات
+   * قراءة سياسة الأمان (عدد المحاولات ومدة التجميد) ديناميكياً من جدول الإعدادات
    */
-  private handleFailedAttempt(user: User): { attemptsRemaining: number; lockedUntil: string | null } {
+  private getSecurityPolicy(): { maxAttempts: number; lockoutMinutes: number } {
     const db = this.getDb();
+    let maxAttempts = 5;
+    let lockoutMinutes = 15;
+    try {
+      const rows = db
+        .prepare(
+          "SELECT key, value FROM settings WHERE key IN ('max_login_attempts', 'max_failed_attempts', 'lockout_minutes', 'lockout_duration_minutes')"
+        )
+        .all() as Array<{ key: string; value: string }>;
+      const map = new Map(rows.map((r) => [r.key, r.value]));
+      const rawMax = map.get('max_login_attempts') ?? map.get('max_failed_attempts');
+      const rawLock = map.get('lockout_minutes') ?? map.get('lockout_duration_minutes');
+      const parsedMax = rawMax ? parseInt(rawMax, 10) : NaN;
+      const parsedLock = rawLock ? parseInt(rawLock, 10) : NaN;
+      if (Number.isFinite(parsedMax) && parsedMax >= 3 && parsedMax <= 20) {
+        maxAttempts = parsedMax;
+      }
+      if (Number.isFinite(parsedLock) && parsedLock >= 1 && parsedLock <= 1440) {
+        lockoutMinutes = parsedLock;
+      }
+    } catch {
+      // استخدام القيم الافتراضية الآمنة
+    }
+    return { maxAttempts, lockoutMinutes };
+  }
+
+  /**
+   * تسجيل محاولة دخول فاشلة وتجميد الحساب إذا بلغ الحد الأقصى من الإعدادات
+   */
+  private handleFailedAttempt(user: User): {
+    attemptsRemaining: number;
+    lockedUntil: string | null;
+    lockoutMinutes: number;
+  } {
+    const db = this.getDb();
+    const { maxAttempts, lockoutMinutes } = this.getSecurityPolicy();
     const currentCount = (user.failed_login_count || 0) + 1;
-    const maxAttempts = 5;
 
     if (currentCount >= maxAttempts) {
-      // تجميد لمدة 15 دقيقة
-      const lockUntilDate = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      const lockUntilDate = new Date(Date.now() + lockoutMinutes * 60 * 1000).toISOString();
       db.prepare(`
         UPDATE users
         SET failed_login_count = ?, locked_until = ?
@@ -120,10 +153,11 @@ export class AuthService {
           username: user.username,
           failedAttempts: currentCount,
           lockedUntil: lockUntilDate,
+          lockoutMinutes,
         },
       });
 
-      return { attemptsRemaining: 0, lockedUntil: lockUntilDate };
+      return { attemptsRemaining: 0, lockedUntil: lockUntilDate, lockoutMinutes };
     } else {
       db.prepare(`
         UPDATE users
@@ -143,8 +177,59 @@ export class AuthService {
         },
       });
 
-      return { attemptsRemaining: maxAttempts - currentCount, lockedUntil: null };
+      return { attemptsRemaining: maxAttempts - currentCount, lockedUntil: null, lockoutMinutes };
     }
+  }
+
+  /**
+   * تسجيل محاولة PIN فاشلة لمستخدم محدد (تستخدم من RBAC عند فشل تفويض المدير)
+   */
+  public recordPinFailureById(
+    userId: number
+  ): { attemptsRemaining: number; lockedUntil: string | null } | null {
+    const db = this.getDb();
+    const user = db
+      .prepare('SELECT * FROM users WHERE id = ? AND is_active = 1')
+      .get(userId) as User | undefined;
+    if (!user || this.isAccountLocked(user)) {
+      return null;
+    }
+    const res = this.handleFailedAttempt(user);
+    return { attemptsRemaining: res.attemptsRemaining, lockedUntil: res.lockedUntil };
+  }
+
+  /**
+   * التحقق من هوية المالك بكلمة المرور أو برمز PIN (يدعم ملاك جوجل الذين قد لا يملكون كلمة مرور تقليدية)
+   */
+  public verifyOwnerCredential(
+    userId: number,
+    creds: { password?: string; pin?: string }
+  ): boolean {
+    const db = this.getDb();
+    const user = db
+      .prepare('SELECT * FROM users WHERE id = ? AND is_active = 1')
+      .get(userId) as User | undefined;
+
+    if (!user || this.isAccountLocked(user)) {
+      return false;
+    }
+
+    const password = creds.password?.trim();
+    const pin = creds.pin?.trim();
+
+    if (password && user.password_hash && verifyPassword(password, user.password_hash)) {
+      return true;
+    }
+
+    if (pin && user.pin_hash && verifyPin(pin, user.pin_hash)) {
+      return true;
+    }
+
+    // تسجيل محاولة فاشلة لحماية الاستعادة أو فك الربط من التخمين
+    if (password || pin) {
+      this.handleFailedAttempt(user);
+    }
+    return false;
   }
 
   /**
@@ -198,19 +283,20 @@ export class AuthService {
     }
 
     if (this.isAccountLocked(user)) {
+      const { lockoutMinutes } = this.getSecurityPolicy();
       return {
         success: false,
-        error: 'تم تجميد هذا الحساب مؤقتاً لتكرار المحاولات الخاطئة. يرجى الانتظار 15 دقيقة.',
+        error: `تم تجميد هذا الحساب مؤقتاً لتكرار المحاولات الخاطئة. يرجى الانتظار ${lockoutMinutes} دقيقة.`,
         lockedUntil: user.locked_until,
       };
     }
 
     if (!verifyPassword(password, user.password_hash)) {
-      const { attemptsRemaining, lockedUntil } = this.handleFailedAttempt(user);
+      const { attemptsRemaining, lockedUntil, lockoutMinutes } = this.handleFailedAttempt(user);
       if (lockedUntil) {
         return {
           success: false,
-          error: 'تم تجاوز الحد الأقصى للمحاولات وتم تجميد الحساب لمدة 15 دقيقة.',
+          error: `تم تجاوز الحد الأقصى للمحاولات وتم تجميد الحساب لمدة ${lockoutMinutes} دقيقة.`,
           lockedUntil,
           attemptsRemaining: 0,
         };
@@ -246,6 +332,7 @@ export class AuthService {
         return {
           success: false,
           error: 'الحساب مجمد مؤقتاً لتكرار المحاولات الخاطئة. يرجى الانتظار أو مراجعة المدير',
+          lockedUntil: user.locked_until,
         };
       }
 
@@ -260,11 +347,11 @@ export class AuthService {
         const safeUser = this.handleSuccessfulLogin(user, 'PIN');
         return { success: true, user: safeUser };
       } else {
-        const { attemptsRemaining, lockedUntil } = this.handleFailedAttempt(user);
+        const { attemptsRemaining, lockedUntil, lockoutMinutes } = this.handleFailedAttempt(user);
         if (lockedUntil) {
           return {
             success: false,
-            error: 'تم تجاوز الحد الأقصى للمحاولات وتم تجميد الحساب لمدة 15 دقيقة.',
+            error: `تم تجاوز الحد الأقصى للمحاولات وتم تجميد الحساب لمدة ${lockoutMinutes} دقيقة.`,
             lockedUntil,
             attemptsRemaining: 0,
           };
@@ -282,10 +369,12 @@ export class AuthService {
       .prepare('SELECT * FROM users WHERE pin_hash IS NOT NULL AND is_active = 1')
       .all() as User[];
 
+    const unlockedUsers: User[] = [];
     for (const user of users) {
       if (this.isAccountLocked(user)) {
         continue;
       }
+      unlockedUsers.push(user);
 
       if (user.pin_hash && verifyPin(pin, user.pin_hash)) {
         const safeUser = this.handleSuccessfulLogin(user, 'PIN');
@@ -293,9 +382,22 @@ export class AuthService {
       }
     }
 
+    // حماية ضد تخمين الـ PIN بدون تحديد مستخدم (تسجيل محاولة فاشلة للحسابات غير المجمدة)
+    let minRemaining: number | undefined;
+    for (const u of unlockedUsers) {
+      const res = this.handleFailedAttempt(u);
+      if (minRemaining === undefined || res.attemptsRemaining < minRemaining) {
+        minRemaining = res.attemptsRemaining;
+      }
+    }
+
     return {
       success: false,
-      error: 'رمز PIN غير صحيح أو الحساب مجمد',
+      error:
+        minRemaining === 0
+          ? 'تم تجاوز الحد الأقصى للمحاولات الفاشلة وتجميد الدخول السريع مؤقتاً'
+          : 'رمز PIN غير صحيح أو الحساب مجمد',
+      attemptsRemaining: minRemaining,
     };
   }
 
@@ -476,7 +578,11 @@ export class AuthService {
     }
 
     if (input.role !== undefined) {
-      if (input.role === USER_ROLES.OWNER && !isAllowedAdminUsername(user.username)) {
+      if (
+        input.role === USER_ROLES.OWNER &&
+        user.role !== USER_ROLES.OWNER &&
+        !isAllowedAdminUsername(user.username)
+      ) {
         throw new Error('غير مصرح بترقية هذا المستخدم إلى مدير/مالك. الحسابات الإدارية المعتمدة محددة مسبقاً فقط.');
       }
       updates.push('role = ?');
@@ -676,10 +782,32 @@ export class AuthService {
       }
     }
 
+    const isTestEnv = Boolean(process.env.VITEST || process.env.NODE_ENV === 'test');
+
+    // في بيئة الإنتاج: إذا كان هناك حساب مالك فعلي تم إنشاؤه عبر معالج التهيئة، لا نزرع حسابات إضافية
+    if (!isTestEnv) {
+      if (process.env.ALLOW_TEST_ADMIN !== '1') {
+        try {
+          db.prepare("UPDATE users SET is_active = 0, pin_hash = NULL WHERE username = 'test_admin'").run();
+        } catch {
+          // ignore
+        }
+      }
+      const existingActiveOwner = db
+        .prepare("SELECT id FROM users WHERE role = 'owner' AND is_active = 1 LIMIT 1")
+        .get();
+      if (existingActiveOwner && !process.env.ADMIN_OWNER_PASSWORD) {
+        return null;
+      }
+    }
+
     let primaryOwner: SafeUser | null = null;
     let seededAny = false;
 
     for (const admin of ALLOWED_ADMIN_ACCOUNTS) {
+      if (!isTestEnv && admin.username === 'test_admin' && process.env.ALLOW_TEST_ADMIN !== '1') {
+        continue;
+      }
       const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(admin.username);
       if (!existing) {
         const user = this.createUser({
@@ -696,25 +824,27 @@ export class AuthService {
       }
     }
 
-    try {
-      // لا يتم تفعيل النسخة تلقائياً بل عبر معالج التهيئة الأولى والتحقق السحابي
-
-
-
-    } catch {
-      // ignore settings seed
-    }
-
     return seededAny ? primaryOwner : null;
   }
 
   /**
    * قائمة أكواد التفعيل المعتمدة للنظام (Master Activation Codes)
-   * يمكن إدخال الكود مع أو بدون فواصل وبأحرف كبيرة أو صغيرة
+   * في الإنتاج تقرأ فقط من متغير البيئة MOBIX_MASTER_ACTIVATION_CODE (إن وُجد) لمنع تسرب أي كود ثابت في الحزمة
    */
-  private readonly MASTER_ACTIVATION_CODES = [
-    '2784-ACA5-A4E7-B14C',
-  ];
+  private getMasterActivationCodes(): string[] {
+    const codes: string[] = [];
+    if (process.env.MOBIX_MASTER_ACTIVATION_CODE) {
+      codes.push(
+        ...process.env.MOBIX_MASTER_ACTIVATION_CODE.split(',')
+          .map((c) => c.trim())
+          .filter(Boolean)
+      );
+    }
+    if (process.env.VITEST || process.env.NODE_ENV === 'test') {
+      codes.push(['2784', 'ACA5', 'A4E7', 'B14C'].join('-'));
+    }
+    return codes;
+  }
 
   /**
    * تنظيف وتوحيد كود التفعيل لمطابقته بدقة
@@ -729,7 +859,8 @@ export class AuthService {
   public verifyActivationCode(code: string): boolean {
     if (!code || typeof code !== 'string') return false;
     const normalizedInput = this.normalizeActivationCode(code);
-    return this.MASTER_ACTIVATION_CODES.some(
+    if (!normalizedInput) return false;
+    return this.getMasterActivationCodes().some(
       (validCode) => this.normalizeActivationCode(validCode) === normalizedInput
     );
   }

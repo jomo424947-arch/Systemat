@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Systemat</string>
+    <string name="title_activity_main">Systemat</string>
+    <string name="package_name">com.systemat.platform</string>
+    <string name="custom_url_scheme">com.systemat.platform</string>
+</resources>

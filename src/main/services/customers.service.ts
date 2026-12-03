@@ -15,7 +15,13 @@ import {
   CustomerStatementEntry,
   CustomerPurchaseHistoryItem,
 } from '../../shared/types/customers.types';
+import {
+  createCustomerSchema,
+  updateCustomerSchema,
+  normalizeCustomerPhone,
+} from '../../shared/schemas/customers.schema';
 import { auditService as globalAuditService, AuditService } from './audit.service';
+import { sessionService } from './session.service';
 
 export class CustomersService {
   private db?: Database.Database;
@@ -28,6 +34,13 @@ export class CustomersService {
 
   private getDb(): Database.Database {
     return this.db ?? getDatabase();
+  }
+
+  /**
+   * حسم معرف المستخدم الفعلي والتأكد من وجوده في جدول users
+   */
+  private resolveValidUserId(db: Database.Database, userId?: number): number {
+    return sessionService.resolveActorUserId(userId, db);
   }
 
   /**
@@ -49,12 +62,13 @@ export class CustomersService {
 
     if (filters?.search && filters.search.trim().length > 0) {
       conditions.push('(c.name LIKE ? OR c.phone LIKE ?)');
-      const term = `%${filters.search.trim()}%`;
-      params.push(term, term);
+      const rawSearch = filters.search.trim();
+      const normalizedPhoneSearch = normalizeCustomerPhone(rawSearch) ?? rawSearch;
+      params.push(`%${rawSearch}%`, `%${normalizedPhoneSearch}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const limit = Math.max(1, filters?.limit ?? 50);
+    const limit = Math.max(1, filters?.limit ?? 100);
 
     const sql = `
       SELECT 
@@ -94,17 +108,30 @@ export class CustomersService {
   }
 
   /**
-   * إنشاء عميل جديد
+   * إنشاء عميل جديد مع التحقق الكامل من البيانات ومنع تكرار الهاتف أو الاسم
    */
   public async create(data: CreateCustomerInput, userId: number): Promise<Customer> {
     const db = this.getDb();
-    const name = data.name.trim();
 
-    if (!name) {
+    if (!data.name || !data.name.trim()) {
       throw new Error('اسم العميل مطلوب');
     }
 
-    // التحقق من عدم تكرار اسم العميل
+    const parsed = createCustomerSchema.safeParse({
+      ...data,
+      credit_limit: data.credit_limit ?? 0,
+      initial_balance: data.initial_balance ?? 0,
+    });
+
+    if (!parsed.success) {
+      const firstErr = parsed.error.errors[0]?.message || 'بيانات العميل غير صالحة';
+      throw new Error(firstErr);
+    }
+
+    const { name, phone, credit_limit: creditLimit, initial_balance: initialBalance, notes } = parsed.data;
+    const validUserId = this.resolveValidUserId(db, userId);
+
+    // التحقق من عدم تكرار اسم العميل النشط
     const duplicateName = db
       .prepare('SELECT id, name FROM customers WHERE LOWER(name) = LOWER(?) AND is_active = 1')
       .get(name) as { id: number; name: string } | undefined;
@@ -112,8 +139,7 @@ export class CustomersService {
       throw new Error(`يوجد عميل مسجل بالفعل بنفس الاسم: "${duplicateName.name}" (رقم ${duplicateName.id})`);
     }
 
-    // التحقق من عدم تكرار رقم الهاتف (إذا تم إدخاله)
-    const phone = data.phone?.trim() ?? null;
+    // التحقق من عدم تكرار رقم الهاتف الموحد (إذا تم إدخاله)
     if (phone) {
       const duplicatePhone = db
         .prepare('SELECT id, name FROM customers WHERE phone = ? AND is_active = 1')
@@ -124,8 +150,6 @@ export class CustomersService {
     }
 
     const uuid = crypto.randomUUID();
-    const initialBalance = data.initial_balance ?? 0;
-    const creditLimit = Math.max(0, data.credit_limit ?? 0);
 
     return db.transaction(() => {
       const stmt = db.prepare(`
@@ -133,23 +157,16 @@ export class CustomersService {
         VALUES (?, ?, ?, ?, ?, ?, 1, datetime('now'))
       `);
 
-      const res = stmt.run(
-        uuid,
-        name,
-        phone,
-        creditLimit,
-        initialBalance,
-        data.notes?.trim() ?? null
-      );
+      const res = stmt.run(uuid, name, phone, creditLimit, initialBalance, notes);
       const customerId = Number(res.lastInsertRowid);
 
       this.auditService.log(
         {
-          userId,
+          userId: validUserId,
           action: 'CUSTOMER_CREATED',
           entityType: 'customer',
           entityId: customerId,
-          details: { name, creditLimit, initialBalance },
+          details: { name, phone, creditLimit, initialBalance },
         },
         db
       );
@@ -159,10 +176,23 @@ export class CustomersService {
   }
 
   /**
-   * تحديث بيانات عميل
+   * تحديث بيانات عميل مع التحقق من عدم تكرار الهاتف أو الاسم مع عميل آخر
    */
   public async update(id: number, data: UpdateCustomerInput, userId: number): Promise<Customer> {
     const db = this.getDb();
+
+    if (data.name !== undefined && !data.name.trim()) {
+      throw new Error('اسم العميل لا يمكن أن يكون فارغاً');
+    }
+
+    const parsed = updateCustomerSchema.safeParse(data);
+    if (!parsed.success) {
+      const firstErr = parsed.error.errors[0]?.message || 'بيانات التحديث غير صالحة';
+      throw new Error(firstErr);
+    }
+
+    const cleanData = parsed.data;
+    const validUserId = this.resolveValidUserId(db, userId);
 
     return db.transaction(() => {
       const existing = db.prepare('SELECT id FROM customers WHERE id = ?').get(id);
@@ -173,27 +203,43 @@ export class CustomersService {
       const updates: string[] = [];
       const params: (string | number | null)[] = [];
 
-      if (data.name !== undefined) {
-        const name = data.name.trim();
-        if (!name) throw new Error('اسم العميل لا يمكن أن يكون فارغاً');
+      if (cleanData.name !== undefined) {
+        const duplicateName = db
+          .prepare('SELECT id, name FROM customers WHERE LOWER(name) = LOWER(?) AND id != ? AND is_active = 1')
+          .get(cleanData.name, id) as { id: number; name: string } | undefined;
+        if (duplicateName) {
+          throw new Error(`يوجد عميل آخر مسجل بنفس الاسم: "${duplicateName.name}" (رقم ${duplicateName.id})`);
+        }
         updates.push('name = ?');
-        params.push(name);
+        params.push(cleanData.name);
       }
-      if (data.phone !== undefined) {
+
+      if (cleanData.phone !== undefined) {
+        if (cleanData.phone) {
+          const duplicatePhone = db
+            .prepare('SELECT id, name FROM customers WHERE phone = ? AND id != ? AND is_active = 1')
+            .get(cleanData.phone, id) as { id: number; name: string } | undefined;
+          if (duplicatePhone) {
+            throw new Error(`رقم الهاتف "${cleanData.phone}" مسجل بالفعل للعميل: "${duplicatePhone.name}"`);
+          }
+        }
         updates.push('phone = ?');
-        params.push(data.phone ? data.phone.trim() : null);
+        params.push(cleanData.phone);
       }
-      if (data.credit_limit !== undefined) {
+
+      if (cleanData.credit_limit !== undefined) {
         updates.push('credit_limit = ?');
-        params.push(Math.max(0, data.credit_limit));
+        params.push(Math.max(0, cleanData.credit_limit));
       }
-      if (data.notes !== undefined) {
+
+      if (cleanData.notes !== undefined) {
         updates.push('notes = ?');
-        params.push(data.notes ? data.notes.trim() : null);
+        params.push(cleanData.notes);
       }
-      if (data.is_active !== undefined) {
+
+      if (cleanData.is_active !== undefined) {
         updates.push('is_active = ?');
-        params.push(data.is_active ? 1 : 0);
+        params.push(cleanData.is_active ? 1 : 0);
       }
 
       if (updates.length > 0) {
@@ -203,7 +249,7 @@ export class CustomersService {
 
       this.auditService.log(
         {
-          userId,
+          userId: validUserId,
           action: 'CUSTOMER_UPDATED',
           entityType: 'customer',
           entityId: id,
@@ -221,6 +267,7 @@ export class CustomersService {
    */
   public async archive(id: number, userId: number): Promise<void> {
     const db = this.getDb();
+    const validUserId = this.resolveValidUserId(db, userId);
 
     db.transaction(() => {
       const customer = db
@@ -239,7 +286,7 @@ export class CustomersService {
 
       this.auditService.log(
         {
-          userId,
+          userId: validUserId,
           action: 'CUSTOMER_ARCHIVED',
           entityType: 'customer',
           entityId: id,
@@ -251,6 +298,7 @@ export class CustomersService {
 
   /**
    * التحقق من قدرة العميل على الشراء الآجل وفق حده الائتماني
+   * ملاحظة: credit_limit === 0 يعني حساب مفتوح بدون سقف ائتماني
    */
   public async checkCreditLimit(
     customerId: number,
@@ -261,19 +309,22 @@ export class CustomersService {
       throw new Error(`العميل رقم ${customerId} غير موجود`);
     }
 
-    const availableCredit = Math.max(0, customer.credit_limit - customer.balance);
+    const availableCredit =
+      customer.credit_limit === 0
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(0, customer.credit_limit - customer.balance);
     const allowed = customer.credit_limit === 0 || customer.balance + requestedAmount <= customer.credit_limit;
 
     return {
       allowed,
       currentBalance: customer.balance,
       creditLimit: customer.credit_limit,
-      availableCredit,
+      availableCredit: customer.credit_limit === 0 ? 0 : availableCredit,
     };
   }
 
   /**
-   * تسجيل دفعة سداد من العميل وتخفيض رصيده المدين وتسجيل حركة الخزنة
+   * تسجيل دفعة سداد من العميل وتخفيض رصيده المدين وتسجيل حركة الخزنة في وردية مفتوحة حصراً
    */
   public async recordPayment(params: {
     customerId: number;
@@ -283,12 +334,14 @@ export class CustomersService {
     userId: number;
     shiftId?: number | null;
   }): Promise<CustomerPayment> {
-    if (params.amount <= 0) {
+    if (!Number.isFinite(params.amount) || params.amount <= 0) {
       throw new Error('مبلغ السداد يجب أن يكون أكبر من الصفر');
     }
 
     const db = this.getDb();
     const paymentUuid = crypto.randomUUID();
+    const validUserId = this.resolveValidUserId(db, params.userId);
+    const amountPiasters = Math.round(params.amount);
 
     return db.transaction(() => {
       const customer = db
@@ -308,22 +361,30 @@ export class CustomersService {
       const res = insertPayment.run(
         paymentUuid,
         params.customerId,
-        params.amount,
+        amountPiasters,
         params.paymentMethod,
         params.note ?? null,
-        params.userId
+        validUserId
       );
       const paymentId = Number(res.lastInsertRowid);
 
       // 2. تخفيض رصيد العميل المدين
       db.prepare(`UPDATE customers SET balance = balance - ? WHERE id = ?`).run(
-        params.amount,
+        amountPiasters,
         params.customerId
       );
 
-      // 3. في حالة السداد النقدي، تسجيل حركة إيداع في الخزنة
+      // 3. في حالة السداد النقدي، التأكد من التسجيل على وردية مفتوحة حصراً
       if (params.paymentMethod === 'cash') {
-        let targetShiftId = params.shiftId;
+        let targetShiftId: number | undefined;
+
+        if (params.shiftId) {
+          const verifiedShift = db
+            .prepare("SELECT id FROM shifts WHERE id = ? AND status = 'open'")
+            .get(params.shiftId) as { id: number } | undefined;
+          targetShiftId = verifiedShift?.id;
+        }
+
         if (!targetShiftId) {
           const openShift = db
             .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
@@ -332,11 +393,13 @@ export class CustomersService {
         }
 
         if (!targetShiftId) {
-          // فتح وردية تلقائية للمستخدم لضمان عدم تعطل تسجيل المدفوعات النقدية
+          // فتح وردية تلقائية للمستخدم الفعلي لضمان عدم ضياع حركة النقدية
           const shiftUuid = crypto.randomUUID();
           const shiftRes = db
-            .prepare("INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, notes) VALUES (?, ?, 0, 'open', datetime('now'), 'وردية تلقائية')")
-            .run(shiftUuid, params.userId);
+            .prepare(
+              "INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, notes) VALUES (?, ?, 0, 'open', datetime('now'), 'وردية تلقائية لتحصيل مدفوعات العملاء')"
+            )
+            .run(shiftUuid, validUserId);
           targetShiftId = Number(shiftRes.lastInsertRowid);
         }
 
@@ -345,8 +408,8 @@ export class CustomersService {
           VALUES (?, ?, 'deposit', ?, 'customer_payment', ?, ?, datetime('now'))
         `).run(
           targetShiftId,
-          params.userId,
-          params.amount,
+          validUserId,
+          amountPiasters,
           paymentId,
           `سداد آجل من العميل: ${customer.name} ${params.note ? `(${params.note})` : ''}`.trim()
         );
@@ -354,13 +417,13 @@ export class CustomersService {
 
       this.auditService.log(
         {
-          userId: params.userId,
+          userId: validUserId,
           action: 'CUSTOMER_PAYMENT_RECORDED',
           entityType: 'customer_payment',
           entityId: paymentId,
           details: {
             customerId: params.customerId,
-            amount: params.amount,
+            amount: amountPiasters,
             method: params.paymentMethod,
           },
         },
@@ -380,7 +443,7 @@ export class CustomersService {
   }
 
   /**
-   * استخراج كشف حساب العميل الشامل (مبيعات آجلة + دفعات سداد + مرتجعات رصيد)
+   * استخراج كشف حساب العميل الشامل (رصيد افتتاحي + مبيعات آجلة + دفعات سداد + مرتجعات رصيد)
    */
   public async getStatement(
     customerId: number,
@@ -448,16 +511,37 @@ export class CustomersService {
 
     const rawEntries = db.prepare(statementSql).all(...rawParams) as CustomerStatementEntry[];
 
-    let runningBalance = 0;
     let totalCreditSales = 0;
     let totalPayments = 0;
     let totalReturns = 0;
 
-    const entries = rawEntries.map((e) => {
+    for (const e of rawEntries) {
       if (e.type === 'sale') totalCreditSales += e.debit;
       if (e.type === 'payment') totalPayments += e.credit;
       if (e.type === 'return') totalReturns += e.credit;
+    }
 
+    // حساب الرصيد الافتتاحي في حال وجود رصيد مبدئي مسجل عند إنشاء العميل
+    const allEntries: CustomerStatementEntry[] = [];
+    if (!dateRange?.from && !dateRange?.to) {
+      const netMovements = totalCreditSales - totalPayments - totalReturns;
+      const openingBalance = customer.balance - netMovements;
+      if (openingBalance !== 0) {
+        allEntries.push({
+          type: 'opening_balance',
+          date: customer.created_at,
+          debit: openingBalance > 0 ? openingBalance : 0,
+          credit: openingBalance < 0 ? Math.abs(openingBalance) : 0,
+          description: 'رصيد افتتاحي مسجل عند فتح الحساب',
+          ref_id: 0,
+        });
+      }
+    }
+
+    allEntries.push(...rawEntries);
+
+    let runningBalance = 0;
+    const entries = allEntries.map((e) => {
       runningBalance += e.debit - e.credit;
       return {
         ...e,

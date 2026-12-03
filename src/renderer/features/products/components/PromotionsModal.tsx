@@ -142,7 +142,7 @@ export function PromotionsModal({ isOpen, onClose }: PromotionsModalProps): Reac
       icon={<GlassIcon icon={Sparkles} size="sm" variant="gold" />}
       width={780}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, direction: 'rtl' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* شريط الإجراء العلوي */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
@@ -165,16 +165,16 @@ export function PromotionsModal({ isOpen, onClose }: PromotionsModalProps): Reac
           <form
             onSubmit={handleCreate}
             style={{
-              backgroundColor: '#1C222D',
+              backgroundColor: 'var(--bg-surface-soft)',
               padding: 16,
               borderRadius: 10,
-              border: '1px solid #262E3D',
+              border: '1px solid var(--border-light)',
               display: 'flex',
               flexDirection: 'column',
               gap: 12,
             }}
           >
-            <div style={{ fontWeight: 800, fontSize: 14, color: '#FFB800' }}>
+            <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--color-primary)' }}>
               تفاصيل العرض الترويجي الجديد
             </div>
 
@@ -190,7 +190,7 @@ export function PromotionsModal({ isOpen, onClose }: PromotionsModalProps): Reac
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+            <div className="resp-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
               <div>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
                   نوع العرض
@@ -202,11 +202,11 @@ export function PromotionsModal({ isOpen, onClose }: PromotionsModalProps): Reac
                     width: '100%',
                     height: 42,
                     borderRadius: 8,
-                    border: '1.5px solid #262E3D',
+                    border: '1.5px solid var(--border-light)',
                     padding: '0 10px',
                     fontSize: 13,
-                    backgroundColor: '#0B0E14',
-                    color: '#F8FAFC',
+                    backgroundColor: 'var(--bg-app)',
+                    color: 'var(--text-main)',
                   }}
                 >
                   <option value="percentage">نسبة مئوية (%)</option>
@@ -246,7 +246,7 @@ export function PromotionsModal({ isOpen, onClose }: PromotionsModalProps): Reac
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
                 <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
                   تاريخ البداية (اختياري)
@@ -295,7 +295,7 @@ export function PromotionsModal({ isOpen, onClose }: PromotionsModalProps): Reac
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right', fontSize: 13 }}>
                 <thead>
-                  <tr style={{ background: '#1C222D', borderBottom: '1.5px solid #262E3D', color: '#94A3B8' }}>
+                  <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1.5px solid var(--border-light)', color: 'var(--text-muted)' }}>
                     <th style={{ padding: '10px 12px' }}>اسم العرض</th>
                     <th style={{ padding: '10px 12px' }}>نوع الخصم</th>
                     <th style={{ padding: '10px 12px', textAlign: 'center' }}>القيمة</th>
@@ -309,15 +309,15 @@ export function PromotionsModal({ isOpen, onClose }: PromotionsModalProps): Reac
                   {promotions.map((p) => {
                     const isActive = p.is_active === 1;
                     return (
-                      <tr key={p.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                        <td style={{ padding: '10px 12px', fontWeight: 700, color: '#F8FAFC' }}>
+                      <tr key={p.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                        <td style={{ padding: '10px 12px', fontWeight: 700, color: 'var(--text-main)' }}>
                           {p.name}
                         </td>
                         <td style={{ padding: '10px 12px' }}>
                           <span
                             style={{
-                              backgroundColor: 'rgba(255, 184, 0, 0.15)',
-                              color: '#FFB800',
+                              backgroundColor: 'var(--color-primary-light)',
+                              color: 'var(--color-primary)',
                               padding: '2px 8px',
                               borderRadius: 4,
                               fontSize: 11,

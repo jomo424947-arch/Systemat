@@ -143,7 +143,7 @@ export function HeldSalesModal({
       icon={<GlassIcon icon={PauseCircle} size="sm" variant="gold" />}
       width={600}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {heldList.length === 0 ? (
           <EmptyState
             icon={ShoppingBag}
@@ -170,18 +170,18 @@ export function HeldSalesModal({
                     justifyContent: 'space-between',
                     padding: '14px 16px',
                     borderRadius: 12,
-                    border: '1px solid rgba(255, 184, 0, 0.25)',
-                    backgroundColor: 'rgba(255, 184, 0, 0.08)',
+                    border: '1px solid var(--border-accent)',
+                    backgroundColor: 'var(--color-primary-light)',
                     transition: 'background 0.15s ease',
                   }}
                 >
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: 15, color: '#F8FAFC' }}>
+                    <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-main)' }}>
                       {item.customer_name || 'عميل نقدي سريع'}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <Clock size={13} color="#FFB800" />
+                        <Clock size={13} color="var(--color-primary)" />
                         <span>{new Date(item.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                       <span>•</span>
@@ -190,7 +190,7 @@ export function HeldSalesModal({
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ fontSize: 17, fontWeight: 800, color: '#FFB800', marginLeft: 4 }}>
+                    <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--color-primary)', marginLeft: 4 }}>
                       {formatMoney(safeTotal)}
                     </div>
                     <Button

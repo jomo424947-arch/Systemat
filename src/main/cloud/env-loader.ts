@@ -13,6 +13,14 @@ export interface CloudEnvConfig {
 }
 
 export function loadCloudEnv(): CloudEnvConfig {
+  if (process.env.SYSTEMAT_DISABLE_CLOUD === '1') {
+    return {
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      isConfigured: false,
+    };
+  }
+
   let envPath = path.resolve(process.cwd(), '.env');
 
   try {
@@ -60,8 +68,23 @@ export function loadCloudEnv(): CloudEnvConfig {
     }
   }
 
-  const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
-  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+  let supabaseUrl = (process.env.SUPABASE_URL || '').trim();
+  let supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+
+  // في الحزمة الإنتاجية الموزعة (Setup / Portable) نسمح باستخدام المفاتيح السحابية العامة (publishable فقط) المحمية بـ RLS
+  let isPackaged = false;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { app } = require('electron');
+    isPackaged = Boolean(app?.isPackaged);
+  } catch {
+    isPackaged = false;
+  }
+
+  if (isPackaged) {
+    if (!supabaseUrl) supabaseUrl = 'https://juhhqychhdhxonmvkvpt.supabase.co';
+    if (!supabaseAnonKey) supabaseAnonKey = 'sb_publishable_t1HPhjfv2bE90mV4VTedVw_XGuoM0qk';
+  }
 
   const isConfigured = Boolean(
     supabaseUrl &&

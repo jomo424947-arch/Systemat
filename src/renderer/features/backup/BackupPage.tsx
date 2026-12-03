@@ -30,11 +30,12 @@ export function BackupPage(): React.ReactElement {
 
   // نافذة تصدير USB
   const [isUsbModalOpen, setIsUsbModalOpen] = useState(false);
-  const [usbPath, setUsbPath] = useState('D:\\MobixBackups');
+  const [usbPath, setUsbPath] = useState('D:\\SystematBackups');
 
   // استعادة نسخة احتياطية
   const [restoreTargetFile, setRestoreTargetFile] = useState<string | null>(null);
   const [ownerPassword, setOwnerPassword] = useState('');
+  const [ownerPin, setOwnerPin] = useState('');
   const [isRestoring, setIsRestoring] = useState(false);
 
   const fetchBackupsAndStatus = async () => {
@@ -45,19 +46,13 @@ export function BackupPage(): React.ReactElement {
         const listRes = await electron.listBackups();
         if (listRes?.success && Array.isArray(listRes.data)) {
           setBackups(listRes.data);
+        } else {
+          setBackups([]);
         }
       }
       if (electron?.getBackupScheduleStatus) {
         const statusRes = await electron.getBackupScheduleStatus();
         if (statusRes?.success) setStatus(statusRes.data || null);
-      }
-
-      if (backups.length === 0) {
-        // بيانات افتراضية توضيحية
-        setBackups([
-          { filePath: 'C:\\MobixStore\\backups\\pos_backup_20261012_daily.db', sizeBytes: 2450000, createdAt: new Date().toISOString() },
-          { filePath: 'C:\\MobixStore\\backups\\pos_backup_20261011_daily.db', sizeBytes: 2410000, createdAt: new Date(Date.now() - 86400000).toISOString() },
-        ]);
       }
     } catch (err: any) {
       toastError(err.message || 'خطأ أثناء جلب النسخ الاحتياطية');
@@ -144,15 +139,23 @@ export function BackupPage(): React.ReactElement {
   const handleConfirmRestore = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!restoreTargetFile) return;
+    if (!ownerPassword.trim() && !ownerPin.trim()) {
+      toastError('يرجى إدخال كلمة مرور المالك أو رمز PIN المكون من 4 أرقام للتأكيد');
+      return;
+    }
 
     setIsRestoring(true);
     try {
       const electron = (window as any).electron;
       if (electron?.restoreBackup) {
-        const res = await electron.restoreBackup(restoreTargetFile, ownerPassword);
+        const res = await electron.restoreBackup(
+          restoreTargetFile,
+          ownerPassword.trim() || undefined,
+          ownerPin.trim() || undefined
+        );
         if (!res?.success) {
           sounds.playError();
-          toastError(res?.error || 'كلمة مرور المالك غير صحيحة أو فشلت الاستعادة');
+          toastError(res?.error || 'كلمة مرور المالك أو رمز PIN غير صحيح أو فشلت الاستعادة');
           return;
         }
       }
@@ -160,6 +163,7 @@ export function BackupPage(): React.ReactElement {
       toastSuccess(MESSAGES.BACKUP_RESTORE_SUCCESS);
       setRestoreTargetFile(null);
       setOwnerPassword('');
+      setOwnerPin('');
       setTimeout(() => window.location.reload(), 1500);
     } catch (err: any) {
       sounds.playError();
@@ -172,22 +176,22 @@ export function BackupPage(): React.ReactElement {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* بطاقات المؤشرات والإجراءات السريعة */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
+      <div className="resp-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
         <div
           className="glass-card"
-          style={{ padding: '18px 20px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '18px 20px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>النسخ الاحتياطية المتوفرة</div>
-          <div style={{ fontSize: 24, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>النسخ الاحتياطية المتوفرة</div>
+          <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
             {backups.length} نسخة محلية
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '18px 20px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '18px 20px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>فحص سلامة قاعدة البيانات</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>فحص سلامة قاعدة البيانات</div>
           <div style={{ fontSize: 16, fontWeight: 700, color: '#10B981', marginTop: 4 }}>
             سليمة وتعمل بـ WAL
           </div>
@@ -195,9 +199,9 @@ export function BackupPage(): React.ReactElement {
 
         <div
           className="glass-card"
-          style={{ padding: '18px 20px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '18px 20px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 13, color: '#94A3B8', fontWeight: 600 }}>تصدير خارجي USB</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 600 }}>تصدير خارجي USB</div>
           <div style={{ fontSize: 16, fontWeight: 700, color: '#38BDF8', marginTop: 4 }}>
             جاهز للتصدير
           </div>
@@ -206,23 +210,25 @@ export function BackupPage(): React.ReactElement {
 
       {/* شريط الإجراءات */}
       <div
-        className="glass-card"
+        className="glass-card resp-toolbar"
         style={{
           padding: '12px 18px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          flexWrap: 'wrap',
+          gap: 10,
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 15, fontWeight: 700, color: '#F8FAFC' }}>
+          <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-main)' }}>
             سجل النسخ الاحتياطية الآمنة
           </span>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Button
             variant="secondary"
             onClick={handleVerifyIntegrity}
@@ -260,42 +266,48 @@ export function BackupPage(): React.ReactElement {
 
       {/* جدول النسخ الاحتياطية */}
       <div
-        className="glass-card"
+        className="glass-card resp-table-scroll"
         style={{
           padding: 0,
-          overflow: 'hidden',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          overflowX: 'auto',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
         }}
       >
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
           <thead>
-            <tr style={{ background: '#1C222D', borderBottom: '1.5px solid #262E3D' }}>
-              <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>#</th>
-              <th style={{ width: '48%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>مسار ملف النسخة الاحتياطية</th>
-              <th style={{ width: '16%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>حجم الملف</th>
-              <th style={{ width: '16%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>تاريخ الإنشاء</th>
-              <th style={{ width: '14%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>الاسترجاع</th>
+            <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1.5px solid var(--border-light)' }}>
+              <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>#</th>
+              <th style={{ width: '48%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>مسار ملف النسخة الاحتياطية</th>
+              <th style={{ width: '16%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>حجم الملف</th>
+              <th style={{ width: '16%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>تاريخ الإنشاء</th>
+              <th style={{ width: '14%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>الاسترجاع</th>
             </tr>
           </thead>
           <tbody>
-            {backups.map((b, idx) => (
-              <tr key={idx} style={{ borderBottom: '1px solid #262E3D' }}>
-                <td style={{ padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>
+            {backups.length === 0 ? (
+              <tr>
+                <td colSpan={5} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                  لا توجد نسخ احتياطية محلية بعد. اضغط "إنشاء نسخة جديدة الآن" لحفظ أول نسخة لقاعدة بيانات المتجر.
+                </td>
+              </tr>
+            ) : backups.map((b, idx) => (
+              <tr key={idx} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                <td style={{ padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                   {idx + 1}
                 </td>
                 <td style={{ padding: '12px 16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <FileArchive size={16} color="#FFB800" />
-                    <span style={{ fontFamily: 'monospace', fontSize: 12, direction: 'ltr', textAlign: 'left', color: '#F8FAFC' }}>
+                    <FileArchive size={16} color="var(--color-primary)" />
+                    <span style={{ fontFamily: 'monospace', fontSize: 12, direction: 'ltr', textAlign: 'left', color: 'var(--text-main)' }}>
                       {b.filePath}
                     </span>
                   </div>
                 </td>
-                <td style={{ padding: '12px 16px', fontSize: 13, fontWeight: 700, color: '#FFB800' }}>
+                <td style={{ padding: '12px 16px', fontSize: 13, fontWeight: 700, color: 'var(--color-primary)' }}>
                   {((b.sizeBytes || 0) / (1024 * 1024)).toFixed(2)} ميجابايت
                 </td>
-                <td style={{ padding: '12px 16px', fontSize: 13, color: '#94A3B8' }}>
+                <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-muted)' }}>
                   {new Date(b.createdAt).toLocaleString('ar-EG')}
                 </td>
                 <td style={{ padding: '12px 16px', textAlign: 'center' }}>
@@ -334,7 +346,7 @@ export function BackupPage(): React.ReactElement {
             <Input
               value={usbPath}
               onChange={(e) => setUsbPath(e.target.value)}
-              placeholder="مثال: E:\MobixBackups"
+              placeholder="مثال: E:\SystematBackups"
               required
               autoFocus
             />
@@ -381,15 +393,28 @@ export function BackupPage(): React.ReactElement {
 
           <div>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
-              كلمة مرور المالك للتأكيد *
+              رمز PIN للمالك (4 أرقام — مناسب لحسابات جوجل)
+            </label>
+            <Input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={ownerPin}
+              onChange={(e) => setOwnerPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="••••"
+              autoFocus
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
+              أو كلمة مرور المالك (Owner Password)
             </label>
             <Input
               type="password"
               value={ownerPassword}
               onChange={(e) => setOwnerPassword(e.target.value)}
               placeholder="••••••••"
-              required
-              autoFocus
             />
           </div>
 

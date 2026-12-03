@@ -1,6 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ProductItemRow } from '../types';
-import { sounds } from '../../../lib/sounds';
+
+function parseMeta(raw: unknown): Record<string, any> {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw as Record<string, any>;
+  try {
+    return JSON.parse(String(raw));
+  } catch {
+    return {};
+  }
+}
 
 export function useProducts() {
   const [products, setProducts] = useState<ProductItemRow[]>([]);
@@ -18,19 +27,27 @@ export function useProducts() {
         if (res?.success && Array.isArray(res.data)) {
           const mapped: ProductItemRow[] = res.data
             .filter((p: any) => p.is_active !== 0)
-            .map((p: any) => ({
-              id: p.id,
-              name: p.name_ar,
-              category: p.category_name || 'عام',
-              brand: p.brand_name || 'بدون علامة',
-              variantsCount: p.variants?.length || 1,
-              totalStock: p.variants?.reduce((sum: number, v: any) => sum + (v.total_stock || 0), 0) || 0,
-              unit: p.unit || 'قطعة',
-              primaryBarcode: p.variants?.[0]?.barcodes?.[0] || '---',
-              price: p.variants?.[0]?.sale_price || 0,
-              variantId: p.variants?.[0]?.id,
-              isActive: p.is_active ?? 1,
-            }));
+            .map((p: any) => {
+              const firstVariant = p.variants?.[0];
+              const firstBatch = firstVariant?.batches?.[0];
+              return {
+                id: p.id,
+                name: p.name_ar,
+                nameEn: p.name_en || null,
+                category: p.category_name || 'عام',
+                brand: p.brand_name || 'بدون علامة',
+                variantsCount: p.variants?.length || 1,
+                totalStock: p.variants?.reduce((sum: number, v: any) => sum + (v.total_stock || 0), 0) || 0,
+                unit: p.unit || 'قطعة',
+                primaryBarcode: firstVariant?.barcodes?.[0] || '---',
+                price: firstVariant?.sale_price || 0,
+                variantId: firstVariant?.id,
+                isActive: p.is_active ?? 1,
+                batchNumber: firstBatch?.batch_no || null,
+                expiryDate: firstBatch?.expiry_date || null,
+                metadata: parseMeta(p.metadata),
+              };
+            });
           setProducts(mapped);
           return;
         }

@@ -1,23 +1,32 @@
 {
-  "name": "mobix-pos-system",
-  "version": "2.0.0",
-  "description": "موبيكس - Mobix — شريكك الذكي لإدارة محلات الموبايلات والصيانة",
+  "name": "systemat-platform",
+  "version": "3.0.0",
+  "description": "سيستمات - Systemat — المنصة الموحدة لأنظمة إدارة المحلات والصيدليات البيطرية ونقاط البيع",
   "main": "dist-electron/main/index.js",
-  "author": "Mobix Team",
+  "author": "Systemat Team",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
     "dev": "vite",
+    "dev:mobile": "vite --host",
     "build": "tsc && vite build",
-    "dist": "tsc && vite build && electron-builder",
-    "preview": "vite preview",
-    "admin": "node admin-server.js",
+    "dist": "node scripts/build-desktop.js",
+    "dist:x64": "node scripts/build-desktop.js --x64-only",
+    "dist:android": "npm run build && npx cap sync android && node scripts/build-android.js",
+    "dist:all": "node scripts/build-desktop.js && npx cap sync android && node scripts/build-android.js",
+    "preview": "vite preview --host",
+    "admin": "vite --host --open /#/admin",
+    "db:inspect": "node scripts/inspect-db.js",
+    "db:reset": "node reset-db.js",
     "typecheck": "tsc --noEmit",
     "test": "node run-tests.js",
     "test:unit": "node run-tests.js tests/unit",
     "test:integration": "node run-tests.js tests/integration"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
     "@supabase/supabase-js": "^2.118.0",
     "better-sqlite3": "^11.8.1",
     "jsbarcode": "^3.12.3",
@@ -42,37 +51,65 @@
     "vitest": "^5.0.3"
   },
   "build": {
-    "appId": "com.mobix.pos",
-    "productName": "موبيكس - Mobix",
+    "appId": "com.systemat.platform",
+    "productName": "Systemat",
+    "asar": true,
+    "asarUnpack": [
+      "**/*.node",
+      "node_modules/better-sqlite3/**/*"
+    ],
     "directories": {
-      "output": "release"
+      "output": "Systemat"
     },
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
       "build/**/*",
-      "public/**/*"
+      "public/**/*",
+      "!build/.prebuild-cache/**/*"
     ],
     "win": {
       "icon": "build/icon.ico",
+      "artifactName": "Systemat-${version}-win-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "ia32"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64",
+            "ia32"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "ia32"
           ]
         }
       ]
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "موبيكس - Mobix",
+      "shortcutName": "Systemat",
+      "menuCategory": "Systemat",
+      "artifactName": "Systemat-Setup-${version}-${arch}.${ext}",
       "installerIcon": "build/installerIcon.ico",
       "uninstallerIcon": "build/uninstallerIcon.ico",
       "installerHeaderIcon": "build/installerIcon.ico"
+    },
+    "portable": {
+      "artifactName": "Systemat-Portable-${version}-${arch}.${ext}"
     }
   }
 }

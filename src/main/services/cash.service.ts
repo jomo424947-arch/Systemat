@@ -39,9 +39,9 @@ function resolveUserId(db: Database.Database, userId?: number | null): number {
 
   try {
     db.prepare(`
-      INSERT OR IGNORE INTO users (id, username, password_hash, display_name, role, is_active, created_at)
-      VALUES (1, 'system', 'system', 'نظام موبيكس', 'admin', 1, datetime('now'))
-    `).run();
+      INSERT OR IGNORE INTO users (id, uuid, username, password_hash, display_name, role, is_active, created_at)
+      VALUES (1, ?, 'system', 'DISABLED_SYSTEM', 'نظام سيستمات', 'owner', 1, datetime('now'))
+    `).run(crypto.randomUUID());
     return 1;
   } catch {
     return 1;
@@ -50,7 +50,7 @@ function resolveUserId(db: Database.Database, userId?: number | null): number {
 
 function resolveShiftId(db: Database.Database, shiftId?: number | null, userId?: number): number {
   if (shiftId) {
-    const exists = db.prepare("SELECT id FROM shifts WHERE id = ?").get(shiftId);
+    const exists = db.prepare("SELECT id FROM shifts WHERE id = ? AND status = 'open'").get(shiftId);
     if (exists) return shiftId;
   }
   const openShift = db.prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1").get() as { id: number } | undefined;

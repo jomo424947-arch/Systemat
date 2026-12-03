@@ -132,7 +132,7 @@ export function CustomerSelectModal({
         initial_balance: 0,
       };
 
-      const res = await api.createCustomer({ data: input, userId: 1 });
+      const res = await api.createCustomer({ data: input });
       if (res?.success && res.data) {
         sounds.playSuccess();
         toastSuccess(`تم تسجيل العميل "${cleanName}" واختياره بنجاح`);
@@ -161,7 +161,7 @@ export function CustomerSelectModal({
       width={560}
       zIndex={zIndex}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {/* شريط الإجراءات والتبديل */}
         {!isAddingNew ? (
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
@@ -178,7 +178,7 @@ export function CustomerSelectModal({
                 style={{
                   position: 'absolute',
                   right: 12,
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                   pointerEvents: 'none',
                 }}
               />
@@ -205,7 +205,7 @@ export function CustomerSelectModal({
                     left: 10,
                     background: 'none',
                     border: 'none',
-                    color: '#94A3B8',
+                    color: 'var(--text-muted)',
                     cursor: 'pointer',
                     padding: 4,
                   }}
@@ -240,8 +240,8 @@ export function CustomerSelectModal({
           <form
             onSubmit={handleCreateCustomer}
             style={{
-              background: '#161B22',
-              border: '1px solid #262E3D',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-light)',
               borderRadius: 12,
               padding: 16,
               display: 'flex',
@@ -250,7 +250,7 @@ export function CustomerSelectModal({
             }}
           >
             <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
                 اسم العميل <span style={{ color: '#EF4444' }}>*</span>
               </label>
               <input
@@ -267,7 +267,7 @@ export function CustomerSelectModal({
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
                   رقم الهاتف (اختياري)
                 </label>
                 <input
@@ -281,7 +281,7 @@ export function CustomerSelectModal({
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#F8FAFC', marginBottom: 6 }}>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: 'var(--text-main)', marginBottom: 6 }}>
                   الحد الائتماني (ج.م)
                 </label>
                 <input
@@ -337,8 +337,8 @@ export function CustomerSelectModal({
               maxHeight: 340,
               overflowY: 'auto',
               borderRadius: 12,
-              border: '1px solid #262E3D',
-              background: '#0B0E14',
+              border: '1px solid var(--border-light)',
+              background: 'var(--bg-app)',
               display: 'flex',
               flexDirection: 'column',
             }}
@@ -351,10 +351,10 @@ export function CustomerSelectModal({
                   flexDirection: 'column',
                   alignItems: 'center',
                   gap: 10,
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                 }}
               >
-                <Loader2 size={24} className="animate-spin" color="#FFB800" />
+                <Loader2 size={24} className="animate-spin" color="var(--color-primary)" />
                 <span style={{ fontSize: 13 }}>جاري تحميل بيانات العملاء...</span>
               </div>
             ) : customers.length === 0 ? (
@@ -368,11 +368,11 @@ export function CustomerSelectModal({
                   gap: 10,
                 }}
               >
-                <Users size={32} color="#64748B" />
-                <div style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>
+                <Users size={32} color="var(--text-muted)" />
+                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
                   {searchQuery ? `لم يتم العثور على عميل باسم "${searchQuery}"` : 'لا يوجد عملاء مسجلين حالياً'}
                 </div>
-                <div style={{ fontSize: 12, color: '#94A3B8' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   يمكنك تسجيل هذا العميل فوراً بالنقر على الزر أدناه
                 </div>
                 <Button
@@ -402,16 +402,16 @@ export function CustomerSelectModal({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      borderBottom: '1px solid #1C222D',
+                      borderBottom: '1px solid var(--bg-surface-soft)',
                       cursor: 'pointer',
                       transition: 'background 0.15s ease',
                       backgroundColor: isSelected
-                        ? 'rgba(255, 184, 0, 0.12)'
+                        ? 'var(--color-primary-light)'
                         : 'transparent',
-                      borderRight: isSelected ? '4px solid #FFB800' : '4px solid transparent',
+                      borderRight: isSelected ? '4px solid var(--color-primary)' : '4px solid transparent',
                     }}
                     onMouseEnter={(e) => {
-                      if (!isSelected) e.currentTarget.style.backgroundColor = '#161B22';
+                      if (!isSelected) e.currentTarget.style.backgroundColor = 'var(--bg-surface)';
                     }}
                     onMouseLeave={(e) => {
                       if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
@@ -423,8 +423,8 @@ export function CustomerSelectModal({
                           width: 38,
                           height: 38,
                           borderRadius: '50%',
-                          backgroundColor: isSelected ? '#FFB800' : '#1C222D',
-                          color: isSelected ? '#000' : '#FFB800',
+                          backgroundColor: isSelected ? 'var(--color-primary)' : 'var(--bg-surface-soft)',
+                          color: isSelected ? '#000' : 'var(--color-primary)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -436,7 +436,7 @@ export function CustomerSelectModal({
                       </div>
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ fontSize: 14, fontWeight: 700, color: '#F8FAFC' }}>
+                          <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>
                             {c.name}
                           </span>
                           {isSelected && (
@@ -445,7 +445,7 @@ export function CustomerSelectModal({
                                 fontSize: 10.5,
                                 padding: '1px 6px',
                                 borderRadius: 4,
-                                backgroundColor: '#FFB800',
+                                backgroundColor: 'var(--color-primary)',
                                 color: '#000',
                                 fontWeight: 800,
                               }}
@@ -461,7 +461,7 @@ export function CustomerSelectModal({
                               alignItems: 'center',
                               gap: 4,
                               fontSize: 12,
-                              color: '#94A3B8',
+                              color: 'var(--text-muted)',
                               marginTop: 2,
                             }}
                           >
@@ -469,7 +469,7 @@ export function CustomerSelectModal({
                             <span style={{ direction: 'ltr' }}>{c.phone}</span>
                           </div>
                         ) : (
-                          <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                             بدون رقم هاتف
                           </div>
                         )}
@@ -478,7 +478,7 @@ export function CustomerSelectModal({
 
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 11, color: '#94A3B8' }}>المديونية:</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>المديونية:</span>
                         <span
                           style={{
                             fontSize: 13,
@@ -489,8 +489,8 @@ export function CustomerSelectModal({
                           {formatMoney(c.balance || 0)}
                         </span>
                       </div>
-                      <div style={{ fontSize: 11, color: '#64748B' }}>
-                        الحد الائتماني: {formatMoney(c.credit_limit || 0)}
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        الحد الائتماني: {c.credit_limit > 0 ? formatMoney(c.credit_limit) : 'مفتوح (بدون سقف)'}
                       </div>
                     </div>
                   </div>

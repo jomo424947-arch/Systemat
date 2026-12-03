@@ -9,4 +9,8 @@ export interface CartLineItem {
   availableStock?: number;
   discount: number; // بالقروش
   total: number; // بالقروش
+  withdrawalDays?: number | null;
+  activeIngredient?: string | null;
+  unit?: string | null;
+  serialImei?: string | null;
 }

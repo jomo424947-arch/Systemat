@@ -276,10 +276,15 @@ export class SuppliersService {
         params.supplierId
       );
 
-      // 3. في حالة السداد النقدي، تسجيل حركة صرف من الخزنة
+      // 3. في حالة السداد النقدي، تسجيل حركة صرف سالبة من الخزنة (تخصم من رصيد الدرج)
       if (params.paymentMethod === 'cash') {
-        // التحقق من وجود وردية نشطة إن تم تمرير shiftId أو جلب الوردية المفتوحة
-        let targetShiftId = params.shiftId;
+        let targetShiftId: number | undefined;
+        if (params.shiftId) {
+          const validShift = db
+            .prepare("SELECT id FROM shifts WHERE id = ? AND status = 'open'")
+            .get(params.shiftId) as { id: number } | undefined;
+          targetShiftId = validShift?.id;
+        }
         if (!targetShiftId) {
           const openShift = db
             .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
@@ -288,7 +293,6 @@ export class SuppliersService {
         }
 
         if (!targetShiftId) {
-          // فتح وردية تلقائية للمستخدم لضمان عدم تعطل السداد للمورد
           const shiftUuid = crypto.randomUUID();
           const shiftRes = db
             .prepare("INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, notes) VALUES (?, ?, 0, 'open', datetime('now'), 'وردية تلقائية')")
@@ -302,7 +306,7 @@ export class SuppliersService {
         `).run(
           targetShiftId,
           params.userId,
-          params.amount,
+          -Math.abs(params.amount),
           paymentId,
           `سداد للمورد: ${supplier.name} ${params.note ? `(${params.note})` : ''}`.trim()
         );
@@ -372,7 +376,18 @@ export class SuppliersService {
       ${dateRange?.to ? "AND created_at <= date(?, '+1 day')" : ''}
     `;
 
-    // 2. دفعات السداد (credit: سددنا له فتنقص مديونيته)
+    // 1ب. المدفوعات الفورية المسددة عند استلام فواتير الشراء (purchases.paid > 0)
+    const purchasePaidSql = `
+      SELECT 'payment' as type, created_at as date, 0 as debit, paid as credit,
+             ('سداد فوري عند فاتورة شراء رقم ' || id || COALESCE(' (' || invoice_no || ')', '')) as description,
+             id as ref_id
+      FROM purchases
+      WHERE supplier_id = ? AND status != 'cancelled' AND paid > 0
+      ${dateRange?.from ? "AND created_at >= date(?)" : ''}
+      ${dateRange?.to ? "AND created_at <= date(?, '+1 day')" : ''}
+    `;
+
+    // 2. دفعات السداد المستقلة (credit: سددنا له فتنقص مديونيته)
     const paymentsSql = `
       SELECT 'payment' as type, created_at as date, 0 as debit, amount as credit,
              ('دفعة سداد ' || payment_method || COALESCE(' - ' || note, '')) as description,
@@ -398,6 +413,8 @@ export class SuppliersService {
       SELECT * FROM (
         ${purchasesSql}
         UNION ALL
+        ${purchasePaidSql}
+        UNION ALL
         ${paymentsSql}
         UNION ALL
         ${returnsSql}
@@ -406,8 +423,7 @@ export class SuppliersService {
     `;
 
     const rawParams: (string | number)[] = [];
-    // نضيف الباراميترات لكل استعلام فرعي
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       rawParams.push(supplierId);
       if (dateRange?.from) rawParams.push(dateRange.from);
       if (dateRange?.to) rawParams.push(dateRange.to);
@@ -415,16 +431,35 @@ export class SuppliersService {
 
     const rawEntries = db.prepare(statementSql).all(...rawParams) as SupplierStatementEntry[];
 
-    let runningBalance = 0;
     let totalPurchases = 0;
     let totalPayments = 0;
     let totalReturns = 0;
 
-    const entries = rawEntries.map((e) => {
+    for (const e of rawEntries) {
       if (e.type === 'purchase') totalPurchases += e.debit;
       if (e.type === 'payment') totalPayments += e.credit;
       if (e.type === 'return') totalReturns += e.credit;
+    }
 
+    const allEntries: SupplierStatementEntry[] = [];
+    if (!dateRange?.from && !dateRange?.to) {
+      const netMovements = totalPurchases - totalPayments - totalReturns;
+      const openingBalance = supplier.balance - netMovements;
+      if (openingBalance !== 0) {
+        allEntries.push({
+          type: 'opening_balance' as any,
+          date: supplier.created_at,
+          debit: openingBalance > 0 ? openingBalance : 0,
+          credit: openingBalance < 0 ? Math.abs(openingBalance) : 0,
+          description: 'رصيد افتتاحي مسجل للمورد',
+          ref_id: 0,
+        });
+      }
+    }
+    allEntries.push(...rawEntries);
+
+    let runningBalance = 0;
+    const entries = allEntries.map((e) => {
       runningBalance += e.debit - e.credit;
       return {
         ...e,

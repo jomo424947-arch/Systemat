@@ -224,34 +224,34 @@ export function PurchasesScreen(): React.ReactElement {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
+    <div className="resp-screen-root" style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
       {/* بطاقات المؤشرات العلوية */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
+      <div className="resp-grid-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>إجمالي المشتريات</div>
-          <div style={{ fontSize: 20, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>إجمالي المشتريات</div>
+          <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
             {formatMoney(totalPurchases)}
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>عدد الموردين النشطين</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>عدد الموردين النشطين</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
             {suppliers.length}
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>مستحقات آجلة للموردين</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>مستحقات آجلة للموردين</div>
           <div style={{ fontSize: 20, fontWeight: 800, color: '#F59E0B', marginTop: 4 }}>
             {formatMoney(totalPayableToSuppliers)}
           </div>
@@ -259,10 +259,10 @@ export function PurchasesScreen(): React.ReactElement {
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>عدد الفواتير المستلمة</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#F8FAFC', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>عدد الفواتير المستلمة</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text-main)', marginTop: 4 }}>
             {invoices.length}
           </div>
         </div>
@@ -270,17 +270,19 @@ export function PurchasesScreen(): React.ReactElement {
 
       {/* شريط التبويبات والبحث */}
       <div
-        className="glass-card"
+        className="glass-card resp-toolbar"
         style={{
           padding: '12px 18px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          flexWrap: 'wrap',
+          gap: 10,
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
         }}
       >
-        <div style={{ display: 'flex', gap: 6, backgroundColor: '#0B0E14', border: '1px solid #262E3D', padding: 4, borderRadius: 10 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', backgroundColor: 'var(--bg-app)', border: '1px solid var(--border-light)', padding: 4, borderRadius: 10 }}>
           <button
             type="button"
             onClick={() => {
@@ -291,12 +293,12 @@ export function PurchasesScreen(): React.ReactElement {
               padding: '8px 16px',
               borderRadius: 8,
               border: 'none',
-              background: activeTab === 'invoices' ? '#FFB800' : 'transparent',
+              background: activeTab === 'invoices' ? 'var(--color-primary)' : 'transparent',
               fontWeight: activeTab === 'invoices' ? 800 : 600,
-              color: activeTab === 'invoices' ? '#0B0E14' : '#94A3B8',
+              color: activeTab === 'invoices' ? 'var(--bg-app)' : 'var(--text-muted)',
               cursor: 'pointer',
               fontSize: 13,
-              boxShadow: activeTab === 'invoices' ? '0 2px 10px rgba(255, 184, 0, 0.35)' : 'none',
+              boxShadow: activeTab === 'invoices' ? '0 2px 10px var(--border-accent)' : 'none',
               transition: 'all 0.2s ease',
             }}
           >
@@ -313,12 +315,12 @@ export function PurchasesScreen(): React.ReactElement {
               padding: '8px 16px',
               borderRadius: 8,
               border: 'none',
-              background: activeTab === 'suppliers' ? '#FFB800' : 'transparent',
+              background: activeTab === 'suppliers' ? 'var(--color-primary)' : 'transparent',
               fontWeight: activeTab === 'suppliers' ? 800 : 600,
-              color: activeTab === 'suppliers' ? '#0B0E14' : '#94A3B8',
+              color: activeTab === 'suppliers' ? 'var(--bg-app)' : 'var(--text-muted)',
               cursor: 'pointer',
               fontSize: 13,
-              boxShadow: activeTab === 'suppliers' ? '0 2px 10px rgba(255, 184, 0, 0.35)' : 'none',
+              boxShadow: activeTab === 'suppliers' ? '0 2px 10px var(--border-accent)' : 'none',
               transition: 'all 0.2s ease',
             }}
           >
@@ -326,8 +328,8 @@ export function PurchasesScreen(): React.ReactElement {
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <div style={{ width: 280 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', flex: '1 1 260px', justifyContent: 'flex-end' }}>
+          <div style={{ flex: '1 1 200px', minWidth: 160, maxWidth: 320 }}>
             <Input
               placeholder="بحث برقم الفاتورة أو اسم المورد..."
               value={searchQuery}
@@ -385,15 +387,15 @@ export function PurchasesScreen(): React.ReactElement {
           flex: 1,
           padding: 0,
           overflow: 'hidden',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           borderRadius: 14,
           display: 'flex',
           flexDirection: 'column',
         }}
       >
         {activeTab === 'invoices' && (
-          <div style={{ overflowY: 'auto', flex: 1 }}>
+          <div className="resp-table-scroll" style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
             {filteredInvoices.length === 0 ? (
               <div
                 style={{
@@ -403,10 +405,10 @@ export function PurchasesScreen(): React.ReactElement {
                   justifyContent: 'center',
                   padding: 48,
                   gap: 12,
-                  color: '#94A3B8',
+                  color: 'var(--text-muted)',
                 }}
               >
-                <Truck size={42} opacity={0.4} color="#94A3B8" />
+                <Truck size={42} opacity={0.4} color="var(--text-muted)" />
                 <div style={{ fontSize: 15, fontWeight: 600 }}>لا توجد فواتير مشتريات مسجلة بعد</div>
                 <div style={{ fontSize: 12 }}>
                   يمكنك تسجيل فواتير المشتريات لتوريد وتحديث كميات الهواتف والاكسسوارات وقطع الغيار
@@ -415,13 +417,13 @@ export function PurchasesScreen(): React.ReactElement {
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
                 <thead>
-                  <tr style={{ background: '#1C222D', borderBottom: '1px solid #262E3D' }}>
-                    <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>#</th>
-                    <th style={{ width: '18%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>رقم الفاتورة</th>
-                    <th style={{ width: '26%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>المورد</th>
-                    <th style={{ width: '16%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>تاريخ الاستلام</th>
-                    <th style={{ width: '16%', padding: '12px 16px', textAlign: 'left', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>إجمالي الفاتورة</th>
-                    <th style={{ width: '18%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>حالة السداد</th>
+                  <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)' }}>
+                    <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>#</th>
+                    <th style={{ width: '18%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>رقم الفاتورة</th>
+                    <th style={{ width: '26%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>المورد</th>
+                    <th style={{ width: '16%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>تاريخ الاستلام</th>
+                    <th style={{ width: '16%', padding: '12px 16px', textAlign: 'left', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>إجمالي الفاتورة</th>
+                    <th style={{ width: '18%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>حالة السداد</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -435,7 +437,7 @@ export function PurchasesScreen(): React.ReactElement {
                           style={{
                             fontFamily: 'monospace',
                             fontWeight: 600,
-                            backgroundColor: '#F0F3F1',
+                            backgroundColor: 'var(--bg-surface-soft)',
                             padding: '3px 8px',
                             borderRadius: 6,
                             fontSize: 12,
@@ -471,7 +473,7 @@ export function PurchasesScreen(): React.ReactElement {
         )}
 
         {activeTab === 'suppliers' && (
-          <div style={{ overflowY: 'auto', flex: 1 }}>
+          <div className="resp-table-scroll" style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
             {filteredSuppliers.length === 0 ? (
               <div
                 style={{
@@ -493,21 +495,21 @@ export function PurchasesScreen(): React.ReactElement {
             ) : (
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
                 <thead>
-                  <tr style={{ background: '#1C222D', borderBottom: '1px solid #262E3D' }}>
-                    <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>#</th>
-                    <th style={{ width: '34%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>اسم المورد / الشركة</th>
-                    <th style={{ width: '24%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>رقم الهاتف للتواصل</th>
-                    <th style={{ width: '20%', padding: '12px 16px', textAlign: 'left', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الرصيد المستحق للمورد</th>
-                    <th style={{ width: '16%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الحالة</th>
+                  <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)' }}>
+                    <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>#</th>
+                    <th style={{ width: '34%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>اسم المورد / الشركة</th>
+                    <th style={{ width: '24%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>رقم الهاتف للتواصل</th>
+                    <th style={{ width: '20%', padding: '12px 16px', textAlign: 'left', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الرصيد المستحق للمورد</th>
+                    <th style={{ width: '16%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الحالة</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredSuppliers.map((s, idx) => (
-                    <tr key={s.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                      <td style={{ padding: '12px 16px', textAlign: 'center', color: '#64748B', fontSize: 13 }}>
+                    <tr key={s.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                         {idx + 1}
                       </td>
-                      <td style={{ padding: '12px 16px', fontWeight: 700, color: '#F8FAFC' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-main)' }}>
                         {s.name}
                       </td>
                       <td style={{ padding: '12px 16px', fontSize: 13, fontFamily: 'monospace' }}>
@@ -548,8 +550,8 @@ export function PurchasesScreen(): React.ReactElement {
         icon={<GlassIcon icon={Truck} size="sm" variant="info" />}
         width={560}
       >
-        <form onSubmit={handleCreateInvoice} style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <form onSubmit={handleCreateInvoice} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
                 المورد *
@@ -602,7 +604,7 @@ export function PurchasesScreen(): React.ReactElement {
             </select>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
                 سعر تكلفة الشراء للقطعة (ج.م) *
@@ -631,7 +633,7 @@ export function PurchasesScreen(): React.ReactElement {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
                 تاريخ انتهاء الصلاحية للتشغيلة (FEFO)
@@ -688,7 +690,7 @@ export function PurchasesScreen(): React.ReactElement {
         icon={<GlassIcon icon={Users} size="sm" variant="primary" />}
         width={460}
       >
-        <form onSubmit={handleCreateSupplier} style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+        <form onSubmit={handleCreateSupplier} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
               اسم المورد أو الشركة *

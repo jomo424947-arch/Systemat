@@ -46,22 +46,24 @@ function CartTableComponent({
 
   return (
     <div
+      className="resp-table-scroll"
       style={{
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
+        overflowX: 'auto',
         overflowY: 'auto',
       }}
     >
       <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
-        <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#1C222D' }}>
-          <tr style={{ background: '#1C222D', borderBottom: '1.5px solid #262E3D' }}>
-            {!compact && <th style={{ width: '5%', padding: '12px 14px', textAlign: 'center', color: '#94A3B8' }}>#</th>}
-            {!compact && <th style={{ width: '18%', padding: '12px 14px', color: '#94A3B8' }}>الباركود</th>}
-            <th style={{ width: compact ? '40%' : '32%', padding: compact ? '9px 10px' : '12px 14px', color: '#94A3B8' }}>المنتج / الصنف</th>
-            <th style={{ width: compact ? '18%' : '14%', padding: compact ? '9px 8px' : '12px 14px', textAlign: 'left', color: '#94A3B8' }}>السعر</th>
-            <th style={{ width: compact ? '22%' : '16%', padding: compact ? '9px 8px' : '12px 14px', textAlign: 'center', color: '#94A3B8' }}>الكمية</th>
-            <th style={{ width: compact ? '15%' : '15%', padding: compact ? '9px 8px' : '12px 14px', textAlign: 'left', color: '#94A3B8' }}>الإجمالي</th>
+        <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: 'var(--bg-surface-soft)' }}>
+          <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1.5px solid var(--border-light)' }}>
+            {!compact && <th style={{ width: '5%', padding: '12px 14px', textAlign: 'center', color: 'var(--text-muted)' }}>#</th>}
+            {!compact && <th style={{ width: '18%', padding: '12px 14px', color: 'var(--text-muted)' }}>الباركود</th>}
+            <th style={{ width: compact ? '40%' : '32%', padding: compact ? '9px 10px' : '12px 14px', color: 'var(--text-muted)' }}>المنتج / الصنف</th>
+            <th style={{ width: compact ? '18%' : '14%', padding: compact ? '9px 8px' : '12px 14px', textAlign: 'left', color: 'var(--text-muted)' }}>السعر</th>
+            <th style={{ width: compact ? '22%' : '16%', padding: compact ? '9px 8px' : '12px 14px', textAlign: 'center', color: 'var(--text-muted)' }}>الكمية</th>
+            <th style={{ width: compact ? '15%' : '15%', padding: compact ? '9px 8px' : '12px 14px', textAlign: 'left', color: 'var(--text-muted)' }}>الإجمالي</th>
             <th style={{ width: compact ? '5%' : '8%', padding: compact ? '9px 6px' : '12px 14px', textAlign: 'center' }}></th>
           </tr>
         </thead>
@@ -72,14 +74,14 @@ function CartTableComponent({
               <tr
                 key={item.id}
                 style={{
-                  borderBottom: '1px solid #262E3D',
-                  backgroundColor: isLatest ? 'rgba(255, 184, 0, 0.12)' : 'transparent',
+                  borderBottom: '1px solid var(--border-light)',
+                  backgroundColor: isLatest ? 'var(--color-primary-light)' : 'transparent',
                   transition: 'background 0.2s ease',
                 }}
               >
                 {/* تسلسل */}
                 {!compact && (
-                  <td style={{ padding: '12px 14px', textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>
+                  <td style={{ padding: '12px 14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                     {items.length - index}
                   </td>
                 )}
@@ -92,11 +94,11 @@ function CartTableComponent({
                         fontFamily: 'monospace',
                         fontSize: 12,
                         fontWeight: 700,
-                        color: '#FFB800',
-                        backgroundColor: '#0B0E14',
+                        color: 'var(--color-primary)',
+                        backgroundColor: 'var(--bg-app)',
                         padding: '3px 7px',
                         borderRadius: 4,
-                        border: '1px solid #262E3D',
+                        border: '1px solid var(--border-light)',
                       }}
                     >
                       {item.barcode}
@@ -107,16 +109,16 @@ function CartTableComponent({
                 {/* اسم المنتج والصنف */}
                 <td style={{ padding: compact ? '8px 10px' : '12px 14px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <div style={{ fontWeight: 700, color: '#F8FAFC', fontSize: compact ? 13 : 14 }}>
+                    <div style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: compact ? 13 : 14 }}>
                       {item.productName}
                     </div>
                     {item.availableStock !== undefined && (
                       <span
                         style={{
                           fontSize: 10,
-                          backgroundColor: '#0B0E14',
-                          color: '#FFB800',
-                          border: '1px solid #262E3D',
+                          backgroundColor: 'var(--bg-app)',
+                          color: 'var(--color-primary)',
+                          border: '1px solid var(--border-light)',
                           padding: '1px 5px',
                           borderRadius: 4,
                           fontWeight: 700,
@@ -126,12 +128,27 @@ function CartTableComponent({
                       </span>
                     )}
                   </div>
-                  {(item.variantName || (compact && item.barcode)) && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#94A3B8', marginTop: 2 }}>
+                  {(item.variantName || (compact && item.barcode) || (item.withdrawalDays && item.withdrawalDays > 0)) && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                       {item.variantName && <span>{item.variantName}</span>}
                       {compact && item.barcode && (
                         <span style={{ fontFamily: 'monospace', fontSize: 10, opacity: 0.8 }}>
                           {item.barcode}
+                        </span>
+                      )}
+                      {item.withdrawalDays && item.withdrawalDays > 0 && (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            color: '#D97706',
+                            backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                            border: '1px solid rgba(245, 158, 11, 0.35)',
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                          }}
+                        >
+                          ⚠ فترة سحب: {item.withdrawalDays} يوم
                         </span>
                       )}
                     </div>
@@ -139,7 +156,7 @@ function CartTableComponent({
                 </td>
 
                 {/* سعر الوحدة */}
-                <td style={{ padding: compact ? '8px 8px' : '12px 14px', textAlign: 'left', fontWeight: 600, fontSize: compact ? 13 : 14, color: '#CBD5E1' }}>
+                <td style={{ padding: compact ? '8px 8px' : '12px 14px', textAlign: 'left', fontWeight: 600, fontSize: compact ? 13 : 14, color: 'var(--text-secondary)' }}>
                   {formatMoney(item.unitPrice)}
                 </td>
 
@@ -161,13 +178,13 @@ function CartTableComponent({
                         width: compact ? 24 : 28,
                         height: compact ? 24 : 28,
                         borderRadius: 6,
-                        border: '1px solid #262E3D',
-                        background: '#0B0E14',
+                        border: '1px solid var(--border-light)',
+                        background: 'var(--bg-app)',
                         cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: '#CBD5E1',
+                        color: 'var(--text-secondary)',
                       }}
                     >
                       <AppIcon name="remove" size={compact ? 12 : 14} />
@@ -179,7 +196,7 @@ function CartTableComponent({
                         textAlign: 'center',
                         fontWeight: 700,
                         fontSize: compact ? 13 : 14,
-                        color: '#FFB800',
+                        color: 'var(--color-primary)',
                         fontFamily: 'Space Grotesk, sans-serif',
                       }}
                     >
@@ -199,11 +216,11 @@ function CartTableComponent({
                         width: compact ? 24 : 28,
                         height: compact ? 24 : 28,
                         borderRadius: 6,
-                        border: '1px solid #262E3D',
+                        border: '1px solid var(--border-light)',
                         background:
                           item.availableStock !== undefined && item.qty >= item.availableStock
-                            ? '#161B22'
-                            : '#0B0E14',
+                            ? 'var(--bg-surface)'
+                            : 'var(--bg-app)',
                         cursor:
                           item.availableStock !== undefined && item.qty >= item.availableStock
                             ? 'not-allowed'
@@ -213,8 +230,8 @@ function CartTableComponent({
                         justifyContent: 'center',
                         color:
                           item.availableStock !== undefined && item.qty >= item.availableStock
-                            ? '#64748B'
-                            : '#CBD5E1',
+                            ? 'var(--text-muted)'
+                            : 'var(--text-secondary)',
                       }}
                     >
                       <AppIcon name="add" size={compact ? 12 : 14} />
@@ -229,7 +246,7 @@ function CartTableComponent({
                     textAlign: 'left',
                     fontWeight: 800,
                     fontSize: compact ? 13.5 : 15,
-                    color: '#FFB800',
+                    color: 'var(--color-primary)',
                     fontFamily: 'Space Grotesk, sans-serif',
                   }}
                 >

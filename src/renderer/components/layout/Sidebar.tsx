@@ -1,39 +1,46 @@
 import React, { useState, useEffect } from 'react';
+import { ShieldCheck, X } from 'lucide-react';
 import type { NavTab } from '../../App';
-import { ROLE_LABELS } from '../../../shared/constants/roles';
 import { SafeUser } from '../../../shared/types/users.types';
-import { GlassIcon, GlassIconVariant } from '../common/GlassIcon';
+import { hasPermission, PERMISSIONS, Permission } from '../../../shared/constants/permissions';
+import { GlassIcon } from '../common/GlassIcon';
 import { AppIcon } from '../common/AppIcon';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { sounds } from '../../lib/sounds';
-import logoImg from '../../assets/logo.png';
+import { useSystemat } from '../../lib/SystematContext';
+import { TranslationKey } from '../../i18n/translations';
+import systematLogo from '../../assets/systemat-logo.jpg';
 
 interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   currentUser?: SafeUser | null;
   onLogout?: () => void;
+  onOpenSuperAdmin?: () => void;
+  isOpenMobile?: boolean;
+  onCloseMobile?: () => void;
 }
 
 interface NavItemDef {
   id: NavTab;
-  label: string;
+  labelKey: TranslationKey;
   icon: string;
-  variant: GlassIconVariant;
+  requiredPermission?: Permission;
 }
 
-const navItems: NavItemDef[] = [
-  { id: 'pos', label: 'شاشة البيع (POS)', icon: 'point_of_sale', variant: 'brand' },
-  { id: 'invoices', label: 'سجل الفواتير', icon: 'receipt_long', variant: 'brand' },
-  { id: 'repairs', label: 'الصيانة والورشة', icon: 'build', variant: 'brand' },
-  { id: 'customers', label: 'العملاء والديون', icon: 'people', variant: 'brand' },
-  { id: 'products', label: 'المنتجات والباركود', icon: 'sell', variant: 'brand' },
-  { id: 'inventory', label: 'المخزون والضمان', icon: 'inventory_2', variant: 'brand' },
-  { id: 'purchases', label: 'المشتريات والموردين', icon: 'local_shipping', variant: 'brand' },
-  { id: 'returns', label: 'المرتجعات والبدائل', icon: 'assignment_return', variant: 'brand' },
-  { id: 'cash', label: 'الخزنة والورديات', icon: 'payments', variant: 'brand' },
-  { id: 'reports', label: 'التقارير والإحصائيات', icon: 'query_stats', variant: 'brand' },
-  { id: 'settings', label: 'الإعدادات والمستخدمين', icon: 'settings', variant: 'brand' },
+const ALL_NAV_ITEMS: NavItemDef[] = [
+  { id: 'pos', labelKey: 'nav.pos', icon: 'point_of_sale' },
+  { id: 'invoices', labelKey: 'nav.invoices', icon: 'receipt_long' },
+  { id: 'repairs', labelKey: 'nav.repairs', icon: 'build' },
+  { id: 'mobile-hub', labelKey: 'nav.mobileHub', icon: 'account_balance_wallet' },
+  { id: 'customers', labelKey: 'nav.customers', icon: 'people' },
+  { id: 'products', labelKey: 'nav.products', icon: 'sell', requiredPermission: PERMISSIONS.PRODUCTS_MANAGE },
+  { id: 'inventory', labelKey: 'nav.inventory', icon: 'inventory_2' },
+  { id: 'purchases', labelKey: 'nav.purchases', icon: 'local_shipping', requiredPermission: PERMISSIONS.PURCHASES_CREATE },
+  { id: 'returns', labelKey: 'nav.returns', icon: 'assignment_return' },
+  { id: 'cash', labelKey: 'nav.cash', icon: 'payments' },
+  { id: 'reports', labelKey: 'nav.reports', icon: 'query_stats', requiredPermission: PERMISSIONS.REPORTS_VIEW_STANDARD },
+  { id: 'settings', labelKey: 'nav.settings', icon: 'settings', requiredPermission: PERMISSIONS.SETTINGS_MANAGE },
 ];
 
 export function Sidebar({
@@ -41,7 +48,11 @@ export function Sidebar({
   onSelectTab,
   currentUser: propUser,
   onLogout,
+  onOpenSuperAdmin,
+  isOpenMobile = false,
+  onCloseMobile,
 }: SidebarProps): React.ReactElement {
+  const { tenant, businessConfig, language, t, bi } = useSystemat();
   const [currentUser, setCurrentUser] = useState<SafeUser | null>(propUser || null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isMuted, setIsMuted] = useState(sounds.getIsMuted());
@@ -67,9 +78,43 @@ export function Sidebar({
     fetchUser();
   }, [propUser]);
 
+  // تصفية الشاشات تلقائياً حسب نوع نشاط المتجر وصلاحيات الدور (RBAC)
+  const visibleItems = ALL_NAV_ITEMS.filter((item) => {
+    if (!(businessConfig.visibleTabs as string[]).includes(item.id)) return false;
+    if (item.requiredPermission && currentUser?.role) {
+      return hasPermission(currentUser.role, item.requiredPermission);
+    }
+    return true;
+  });
+
+  const getItemLabel = (item: NavItemDef): string => {
+    if (item.id === 'products') {
+      return language === 'en' ? businessConfig.terms.productsNavEn : businessConfig.terms.productsNavAr;
+    }
+    if (item.id === 'inventory') {
+      return language === 'en' ? businessConfig.terms.inventoryNavEn : businessConfig.terms.inventoryNavAr;
+    }
+    return t(item.labelKey);
+  };
+
+  const getItemIcon = (item: NavItemDef): string => {
+    if (item.id === 'products' && businessConfig.id === 'vet_pharmacy') {
+      return 'medication';
+    }
+    return item.icon;
+  };
+
+  const getRoleLabel = (role?: string): string => {
+    if (role === 'owner') return t('role.owner');
+    if (role === 'manager') return t('role.manager');
+    if (role === 'cashier') return t('role.cashier');
+    return t('sidebar.activeUser');
+  };
+
   const handleTabClick = (tabId: NavTab) => {
     sounds.playClick();
     onSelectTab(tabId);
+    onCloseMobile?.();
   };
 
   const handleManualLock = async () => {
@@ -93,104 +138,103 @@ export function Sidebar({
   const handleToggleMute = () => {
     const next = sounds.toggleMute();
     setIsMuted(next);
-    if (!next) {
-      sounds.playClick();
-    }
+    if (!next) sounds.playClick();
   };
+
+  const storeTitle = tenant?.store_name || t('brandName');
+  const systemBadge = language === 'en' ? businessConfig.shortTagEn : businessConfig.shortTagAr;
 
   return (
     <>
-      <aside
-        className="glass-sidebar"
-        style={{
-          width: 270,
-          backgroundColor: '#12161F',
-          borderLeft: '1px solid var(--border-light)',
-          display: 'flex',
-          flexDirection: 'column',
-          height: '100vh',
-          zIndex: 20,
-          userSelect: 'none',
-        }}
-      >
-        {/* Brand Header */}
+      <aside className={`glass-sidebar app-sidebar ${isOpenMobile ? 'mobile-open' : ''}`}>
+        {/* ترويسة هوية سيستمات واسم المحل */}
         <div
           style={{
-            padding: '16px 16px',
+            padding: '14px 14px',
             borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
-            gap: 12,
-            background: 'linear-gradient(180deg, #161B22 0%, #12161F 100%)',
+            gap: 10,
           }}
         >
           <div
             style={{
-              position: 'relative',
-              width: 48,
-              height: 48,
-              minWidth: 48,
-              borderRadius: '12px',
-              padding: 2,
-              background: 'linear-gradient(135deg, #FFB800 0%, #FF9500 100%)',
-              boxShadow: '0 4px 14px rgba(255, 184, 0, 0.35)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              width: 40,
+              height: 40,
+              minWidth: 40,
+              borderRadius: 10,
+              overflow: 'hidden',
+              border: '1px solid var(--border-light)',
+              backgroundColor: '#241046',
             }}
           >
             <img
-              src={logoImg}
-              alt="شعار موبيكس"
-              style={{
-                width: '100%',
-                height: '100%',
-                borderRadius: '10px',
-                objectFit: 'cover',
-                backgroundColor: '#0B0E14',
-              }}
+              src={tenant?.store_logo || systematLogo}
+              alt={storeTitle}
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
             />
           </div>
-          <div style={{ overflow: 'hidden' }}>
+          <div style={{ overflow: 'hidden', flex: 1 }}>
             <h2
+              title={storeTitle}
               style={{
-                fontSize: 16,
-                fontWeight: 800,
+                fontSize: 15,
+                fontWeight: 700,
                 color: 'var(--text-main)',
                 margin: 0,
                 lineHeight: 1.25,
-                fontFamily: 'var(--font-family)',
-                letterSpacing: '-0.2px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              موبيكس • Mobix
+              {storeTitle}
             </h2>
-            <span
-              style={{
-                fontSize: 11,
-                color: '#FFB800',
-                fontWeight: 600,
-                display: 'block',
-                marginTop: 2,
-              }}
-            >
-              شريكك الذكي لإدارة محلات الموبايلات
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
+              <span
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  color: 'var(--color-primary)',
+                  backgroundColor: 'var(--color-primary-light)',
+                  border: '1px solid var(--border-accent)',
+                  padding: '1px 7px',
+                  borderRadius: 5,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {systemBadge}
+              </span>
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+                Systemat
+              </span>
+            </div>
           </div>
+
+          {onCloseMobile && (
+            <button
+              type="button"
+              className="app-sidebar-close-btn"
+              onClick={onCloseMobile}
+              aria-label={bi('إغلاق القائمة', 'Close menu')}
+            >
+              <X size={16} />
+            </button>
+          )}
         </div>
 
-        {/* Navigation Links */}
+        {/* روابط التنقل الديناميكية */}
         <nav
           style={{
             flex: 1,
-            padding: '14px 10px',
+            padding: '10px 9px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 3,
             overflowY: 'auto',
           }}
         >
-          {navItems.map((item) => {
+          {visibleItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
               <button
@@ -199,31 +243,26 @@ export function Sidebar({
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 12,
+                  gap: 11,
                   width: '100%',
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  borderRight: isActive
-                    ? '3px solid #FFB800'
+                  minHeight: 42,
+                  padding: '8px 11px',
+                  borderRadius: 9,
+                  border: '1px solid transparent',
+                  borderInlineStart: isActive
+                    ? '3px solid var(--color-primary)'
                     : '3px solid transparent',
-                  borderTop: '1px solid transparent',
-                  borderBottom: '1px solid transparent',
-                  borderLeft: '1px solid transparent',
-                  background: isActive
-                    ? 'linear-gradient(to left, rgba(255, 184, 0, 0.16) 0%, rgba(255, 184, 0, 0.02) 100%)'
-                    : 'transparent',
-                  color: isActive ? '#FFB800' : 'var(--text-secondary)',
+                  backgroundColor: isActive ? 'var(--color-primary-light)' : 'transparent',
+                  color: isActive ? 'var(--color-primary)' : 'var(--text-secondary)',
                   fontWeight: isActive ? 700 : 500,
-                  fontSize: 14,
+                  fontSize: 13.5,
                   cursor: 'pointer',
-                  textAlign: 'right',
-                  transition: 'all 0.18s cubic-bezier(0.4, 0, 0.2, 1)',
-                  position: 'relative',
-                  fontFamily: 'var(--font-family)',
+                  textAlign: 'start',
+                  transition: 'background-color 0.14s ease, color 0.14s ease',
                 }}
                 onMouseEnter={(e) => {
                   if (!isActive) {
-                    e.currentTarget.style.backgroundColor = '#1C222D';
+                    e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
                   }
                 }}
                 onMouseLeave={(e) => {
@@ -233,69 +272,97 @@ export function Sidebar({
                 }}
               >
                 <GlassIcon
-                  icon={item.icon}
-                  size="sm"
-                  variant={item.variant}
+                  icon={getItemIcon(item)}
+                  size="xs"
+                  variant="brand"
                   active={isActive}
                 />
-                <span style={{ flex: 1, whiteSpace: 'nowrap' }}>
-                  {item.label}
+                <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {getItemLabel(item)}
                 </span>
               </button>
             );
           })}
         </nav>
 
-        {/* Sound Toggle & System Tools Strip */}
+        {/* زر فتح لوحة الإدارة المركزية المدمجة (للمالك / السوبر أدمن) */}
+        {onOpenSuperAdmin && (!currentUser?.role || currentUser.role === 'owner') && (
+          <div style={{ padding: '8px 10px', borderTop: '1px solid var(--border-light)' }}>
+            <button
+              type="button"
+              onClick={() => {
+                sounds.playClick();
+                onCloseMobile?.();
+                onOpenSuperAdmin();
+              }}
+              style={{
+                width: '100%',
+                minHeight: 38,
+                padding: '7px 11px',
+                borderRadius: 9,
+                border: '1px solid var(--border-accent)',
+                backgroundColor: 'var(--color-primary-light)',
+                color: 'var(--color-primary)',
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 7,
+              }}
+            >
+              <ShieldCheck size={15} />
+              <span>{bi('لوحة الإدارة المركزية', 'Super-Admin Panel')}</span>
+            </button>
+          </div>
+        )}
+
+        {/* شريط التحكم بالصوت */}
         <div
           style={{
-            padding: '8px 14px',
+            padding: '7px 14px',
             borderTop: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: '#141923',
+            backgroundColor: 'var(--bg-surface-soft)',
           }}
         >
           <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>
-            المؤثرات الصوتية
+            {t('sidebar.soundEffects')}
           </span>
           <button
             type="button"
             onClick={handleToggleMute}
-            title={isMuted ? 'تشغيل المؤثرات الصوتية' : 'كتم المؤثرات الصوتية'}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 5,
               background: 'none',
               border: 'none',
               cursor: 'pointer',
               color: isMuted ? 'var(--color-danger)' : 'var(--color-primary)',
-              padding: '4px 8px',
+              padding: '3px 6px',
               borderRadius: 6,
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: 600,
-              fontFamily: 'var(--font-family)',
             }}
           >
-            <AppIcon name={isMuted ? 'volume_off' : 'volume_up'} size={17} />
-            <span>{isMuted ? 'صامت' : 'مفعل'}</span>
+            <AppIcon name={isMuted ? 'volume_off' : 'volume_up'} size={16} />
+            <span>{isMuted ? t('sidebar.soundOff') : t('sidebar.soundOn')}</span>
           </button>
         </div>
 
-        {/* User / Shift Footer & Security Actions */}
+        {/* بطاقة المستخدم النشط والقفل والخروج */}
         <div
           style={{
-            padding: '12px 14px',
+            padding: '11px 14px',
             borderTop: '1px solid var(--border-light)',
-            backgroundColor: '#161B22',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
+            backgroundColor: 'var(--bg-sidebar)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ overflow: 'hidden' }}>
               <div
                 style={{
@@ -305,13 +372,12 @@ export function Sidebar({
                   whiteSpace: 'nowrap',
                   textOverflow: 'ellipsis',
                   overflow: 'hidden',
-                  fontFamily: 'var(--font-family)',
                 }}
               >
-                {currentUser?.display_name || 'كاشير المحل'}
+                {currentUser?.display_name || t('sidebar.activeUser')}
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
-                {currentUser ? ROLE_LABELS[currentUser.role] : 'مستخدم نشط'}
+                {getRoleLabel(currentUser?.role)}
               </div>
             </div>
 
@@ -319,58 +385,51 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={handleManualLock}
-                title="قفل الشاشة فورياً لحماية المحل (F12)"
+                title={`${t('header.lockScreen')} (F12)`}
                 style={{
-                  background: '#1C222D',
+                  background: 'var(--bg-surface-soft)',
                   border: '1px solid var(--border-input)',
-                  borderRadius: 8,
-                  padding: '6px',
+                  borderRadius: 7,
+                  padding: 7,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  color: '#CBD5E1',
-                  transition: 'all 0.15s ease',
+                  color: 'var(--text-secondary)',
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#262E3D')}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#1C222D')}
               >
-                <AppIcon name="lock" size={17} />
+                <AppIcon name="lock" size={16} />
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowLogoutConfirm(true)}
-                title="تسجيل الخروج"
+                title={t('sidebar.logout')}
                 style={{
-                  background: '#1C222D',
-                  border: '1px solid rgba(220, 38, 38, 0.4)',
-                  borderRadius: 8,
-                  padding: '6px',
+                  background: 'var(--color-danger-bg)',
+                  border: '1px solid rgba(var(--color-danger-rgb), 0.3)',
+                  borderRadius: 7,
+                  padding: 7,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
                   color: 'var(--color-danger)',
-                  transition: 'all 0.15s ease',
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(220, 38, 38, 0.2)')}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#1C222D')}
               >
-                <AppIcon name="logout" size={17} />
+                <AppIcon name="logout" size={16} />
               </button>
             </div>
           </div>
         </div>
       </aside>
 
-      {/* مودال تأكيد تسجيل الخروج */}
       <ConfirmDialog
         isOpen={showLogoutConfirm}
-        title="تأكيد تسجيل الخروج"
-        message="هل أنت متأكد من رغبتك في تسجيل الخروج من النظام؟ سيتم إنهاء جلستك الحالية والعودة لشاشة الدخول."
-        confirmLabel="تسجيل الخروج"
-        cancelLabel="البقاء"
+        title={t('sidebar.logoutTitle')}
+        message={t('sidebar.logoutMessage')}
+        confirmLabel={t('sidebar.logout')}
+        cancelLabel={t('sidebar.stay')}
         isDangerous
         onConfirm={handleConfirmLogout}
         onCancel={() => setShowLogoutConfirm(false)}

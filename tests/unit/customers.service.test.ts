@@ -203,4 +203,62 @@ describe('CustomersService (خدمة العملاء وحسابات الآجل)',
     expect(stmt.entries[1].credit).toBe(15000);
     expect(stmt.entries[1].balance_after).toBe(25000);
   });
+
+  test('توحيد رقم الهاتف ومنع الرصيد السالب ومنع تكرار الهاتف عند التحديث وعرض الرصيد الافتتاحي في الكشف', async () => {
+    // 1. رفض رصيد افتتاحي سالب
+    await expect(
+      customersService.create({ name: 'عميل سالب', initial_balance: -5000 }, userId)
+    ).rejects.toThrow('الرصيد الافتتاحي لا يمكن أن يكون سالباً');
+
+    // 2. توحيد الأرقام العربية والمسافات في الهاتف
+    const c1 = await customersService.create(
+      {
+        name: 'عميل الهاتف الموحد',
+        phone: '٠١٠ - ١٢٣٤ ٥٦٧٨',
+        initial_balance: 20000,
+      },
+      userId
+    );
+    expect(c1.phone).toBe('01012345678');
+
+    // 3. منع تكرار الهاتف مع عميل آخر عند التحديث
+    const c2 = await customersService.create(
+      { name: 'عميل ثانٍ', phone: '01287654321' },
+      userId
+    );
+    await expect(
+      customersService.update(c2.id, { phone: '010 1234-5678' }, userId)
+    ).rejects.toThrow('مسجل بالفعل');
+
+    // 4. ظهور الرصيد الافتتاحي في كشف حساب العميل ومطابقة الرصيد النهائي
+    const stmt = await customersService.getStatement(c1.id);
+    expect(stmt.current_balance).toBe(20000);
+    expect(stmt.entries.length).toBe(1);
+    expect(stmt.entries[0].type).toBe('opening_balance');
+    expect(stmt.entries[0].debit).toBe(20000);
+    expect(stmt.entries[0].balance_after).toBe(20000);
+
+    // 5. حماية السداد النقدي من التسجيل على وردية مغلقة أو userId غير موجود (مثل 999)
+    const closedShift = db
+      .prepare(
+        "INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, closed_at) VALUES ('SHIFT-CLOSED', ?, 10000, 'closed', datetime('now'), datetime('now'))"
+      )
+      .run(userId);
+    const closedShiftId = Number(closedShift.lastInsertRowid);
+
+    const payment = await customersService.recordPayment({
+      customerId: c1.id,
+      amount: 5000,
+      paymentMethod: 'cash',
+      userId: 999, // معرف غير موجود -> يجب أن يحل محله المستخدم النشط دون خطأ FK
+      shiftId: closedShiftId, // وردية مغلقة -> يجب تجاهلها وفتح/اختيار وردية مفتوحة
+    });
+
+    expect(payment.amount).toBe(5000);
+    const cashMove = db
+      .prepare("SELECT shift_id FROM cash_movements WHERE ref_type = 'customer_payment' AND ref_id = ?")
+      .get(payment.id) as { shift_id: number } | undefined;
+    expect(cashMove).toBeDefined();
+    expect(cashMove?.shift_id).not.toBe(closedShiftId);
+  });
 });

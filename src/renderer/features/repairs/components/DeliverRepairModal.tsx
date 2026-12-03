@@ -100,7 +100,7 @@ export function DeliverRepairModal({
     >
       <div
         style={{
-          backgroundColor: '#161B22',
+          backgroundColor: 'var(--bg-surface)',
           border: '1px solid #34D399',
           borderRadius: 16,
           width: '100%',
@@ -109,7 +109,7 @@ export function DeliverRepairModal({
           display: 'flex',
           flexDirection: 'column',
           boxShadow: '0 25px 60px -15px rgba(16, 185, 129, 0.3)',
-          color: '#F0F6FC',
+          color: 'var(--text-main)',
           overflow: 'hidden',
         }}
         onClick={(e) => e.stopPropagation()}
@@ -119,7 +119,7 @@ export function DeliverRepairModal({
           style={{
             padding: '16px 22px',
             backgroundColor: 'rgba(52, 211, 153, 0.08)',
-            borderBottom: '1px solid #262E3D',
+            borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -143,8 +143,8 @@ export function DeliverRepairModal({
               <div style={{ fontWeight: 800, fontSize: 17, color: '#34D399' }}>
                 تسليم الجهاز والمحاسبة النهائية
               </div>
-              <div style={{ fontSize: 12, color: '#94A3B8' }}>
-                أمر صيانة: <span style={{ fontWeight: 700, color: '#FFB800' }}>{order.repairCode}</span> • إصدار فاتورة تسوية فورية
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                أمر صيانة: <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>{order.repairCode}</span> • إصدار فاتورة تسوية فورية
               </div>
             </div>
           </div>
@@ -153,7 +153,7 @@ export function DeliverRepairModal({
             style={{
               background: 'none',
               border: 'none',
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               cursor: 'pointer',
               padding: 4,
             }}
@@ -166,9 +166,10 @@ export function DeliverRepairModal({
         <form onSubmit={handleSubmit} style={{ overflowY: 'auto', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* بيانات العميل والجهاز */}
           <div
+            className="resp-grid-2"
             style={{
-              backgroundColor: '#0B0E14',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-app)',
+              border: '1px solid var(--border-light)',
               borderRadius: 12,
               padding: 14,
               display: 'grid',
@@ -178,28 +179,28 @@ export function DeliverRepairModal({
             }}
           >
             <div>
-              <span style={{ color: '#94A3B8' }}>العميل: </span>
+              <span style={{ color: 'var(--text-muted)' }}>العميل: </span>
               <span style={{ fontWeight: 700 }}>{order.customerName}</span>
             </div>
             <div>
-              <span style={{ color: '#94A3B8' }}>الهاتف: </span>
+              <span style={{ color: 'var(--text-muted)' }}>الهاتف: </span>
               <span style={{ direction: 'ltr', display: 'inline-block' }}>{order.customerPhone}</span>
             </div>
             <div>
-              <span style={{ color: '#94A3B8' }}>الجهاز: </span>
-              <span style={{ fontWeight: 700, color: '#FFB800' }}>{order.deviceBrand} {order.deviceModel}</span>
+              <span style={{ color: 'var(--text-muted)' }}>الجهاز: </span>
+              <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>{order.deviceBrand} {order.deviceModel}</span>
             </div>
             <div>
-              <span style={{ color: '#94A3B8' }}>العطل المسجل: </span>
-              <span style={{ color: '#CBD5E1' }}>{order.reportedIssue}</span>
+              <span style={{ color: 'var(--text-muted)' }}>العطل المسجل: </span>
+              <span style={{ color: 'var(--text-secondary)' }}>{order.reportedIssue}</span>
             </div>
           </div>
 
           {/* ملخص الحساب المالي والتسوية */}
           <div
             style={{
-              backgroundColor: '#0B0E14',
-              border: '1px solid #262E3D',
+              backgroundColor: 'var(--bg-app)',
+              border: '1px solid var(--border-light)',
               borderRadius: 12,
               padding: 16,
               display: 'flex',
@@ -207,17 +208,17 @@ export function DeliverRepairModal({
               gap: 10,
             }}
           >
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#FFB800', borderBottom: '1px solid #1C222D', paddingBottom: 6 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)', borderBottom: '1px solid var(--bg-surface-soft)', paddingBottom: 6 }}>
               الحساب المالي للصيانة
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 13 }}>
+            <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, fontSize: 13 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94A3B8' }}>قطع الغيار:</span>
+                <span style={{ color: 'var(--text-muted)' }}>قطع الغيار:</span>
                 <span style={{ fontWeight: 700 }}>{formatMoney(order.partsCost || 0)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ color: '#94A3B8' }}>أجر المصنعية:</span>
+                <span style={{ color: 'var(--text-muted)' }}>أجر المصنعية:</span>
                 <input
                   type="number"
                   min="0"
@@ -227,10 +228,10 @@ export function DeliverRepairModal({
                   style={{
                     width: 80,
                     padding: '3px 6px',
-                    backgroundColor: '#161B22',
-                    border: '1px solid #262E3D',
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px solid var(--border-light)',
                     borderRadius: 6,
-                    color: '#F0F6FC',
+                    color: 'var(--text-main)',
                     fontSize: 12,
                     textAlign: 'center',
                   }}
@@ -238,18 +239,18 @@ export function DeliverRepairModal({
                 />
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94A3B8' }}>العربون المدفوع سابقاً:</span>
+                <span style={{ color: 'var(--text-muted)' }}>العربون المدفوع سابقاً:</span>
                 <span style={{ fontWeight: 700, color: '#10B981' }}>
                   {formatMoney(order.paidAmount)}
                   {order.depositInvoiceNo && (
-                    <span style={{ fontSize: 10, color: '#94A3B8', marginRight: 4 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)', marginRight: 4 }}>
                       (فاتورة #{order.depositInvoiceNo})
                     </span>
                   )}
                 </span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ color: '#94A3B8' }}>خصم التسليم:</span>
+                <span style={{ color: 'var(--text-muted)' }}>خصم التسليم:</span>
                 <input
                   type="number"
                   min="0"
@@ -259,10 +260,10 @@ export function DeliverRepairModal({
                   style={{
                     width: 80,
                     padding: '3px 6px',
-                    backgroundColor: '#161B22',
-                    border: '1px solid #262E3D',
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px solid var(--border-light)',
                     borderRadius: 6,
-                    color: '#F0F6FC',
+                    color: 'var(--text-main)',
                     fontSize: 12,
                     textAlign: 'center',
                   }}
@@ -284,7 +285,7 @@ export function DeliverRepairModal({
               }}
             >
               <div>
-                <div style={{ fontSize: 12, color: '#94A3B8' }}>المبلغ المطلوب تحصيله وإضافته للخزينة الآن:</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>المبلغ المطلوب تحصيله وإضافته للخزينة الآن:</div>
                 <div style={{ fontSize: 11, color: '#34D399', marginTop: 2 }}>
                   إجمالي التكلفة: {formatMoney(netTotal)} • المسدد: {formatMoney(order.paidAmount)}
                 </div>
@@ -298,7 +299,7 @@ export function DeliverRepairModal({
           {/* طريقة تحصيل باقي المبلغ */}
           {remainingToCollect > 0 && (
             <div>
-              <label style={{ fontSize: 12, fontWeight: 700, color: '#CBD5E1', display: 'block', marginBottom: 8 }}>
+              <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: 8 }}>
                 طريقة تحصيل باقي المبلغ:
               </label>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
@@ -310,9 +311,9 @@ export function DeliverRepairModal({
                     borderRadius: 8,
                     fontSize: 12,
                     fontWeight: 700,
-                    backgroundColor: paymentMethod === 'cash' ? 'rgba(52, 211, 153, 0.2)' : '#0B0E14',
-                    border: `1.5px solid ${paymentMethod === 'cash' ? '#34D399' : '#262E3D'}`,
-                    color: paymentMethod === 'cash' ? '#34D399' : '#94A3B8',
+                    backgroundColor: paymentMethod === 'cash' ? 'rgba(52, 211, 153, 0.2)' : 'var(--bg-app)',
+                    border: `1.5px solid ${paymentMethod === 'cash' ? '#34D399' : 'var(--border-light)'}`,
+                    color: paymentMethod === 'cash' ? '#34D399' : 'var(--text-muted)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -332,9 +333,9 @@ export function DeliverRepairModal({
                     borderRadius: 8,
                     fontSize: 12,
                     fontWeight: 700,
-                    backgroundColor: paymentMethod === 'card' ? 'rgba(96, 165, 250, 0.2)' : '#0B0E14',
-                    border: `1.5px solid ${paymentMethod === 'card' ? '#60A5FA' : '#262E3D'}`,
-                    color: paymentMethod === 'card' ? '#60A5FA' : '#94A3B8',
+                    backgroundColor: paymentMethod === 'card' ? 'rgba(96, 165, 250, 0.2)' : 'var(--bg-app)',
+                    border: `1.5px solid ${paymentMethod === 'card' ? '#60A5FA' : 'var(--border-light)'}`,
+                    color: paymentMethod === 'card' ? '#60A5FA' : 'var(--text-muted)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -354,9 +355,9 @@ export function DeliverRepairModal({
                     borderRadius: 8,
                     fontSize: 12,
                     fontWeight: 700,
-                    backgroundColor: paymentMethod === 'wallet' ? 'rgba(245, 158, 11, 0.2)' : '#0B0E14',
-                    border: `1.5px solid ${paymentMethod === 'wallet' ? '#F59E0B' : '#262E3D'}`,
-                    color: paymentMethod === 'wallet' ? '#F59E0B' : '#94A3B8',
+                    backgroundColor: paymentMethod === 'wallet' ? 'rgba(245, 158, 11, 0.2)' : 'var(--bg-app)',
+                    border: `1.5px solid ${paymentMethod === 'wallet' ? '#F59E0B' : 'var(--border-light)'}`,
+                    color: paymentMethod === 'wallet' ? '#F59E0B' : 'var(--text-muted)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -375,11 +376,11 @@ export function DeliverRepairModal({
           <div
             style={{
               padding: '10px 14px',
-              backgroundColor: '#0B0E14',
+              backgroundColor: 'var(--bg-app)',
               borderRadius: 8,
-              border: '1px dashed #262E3D',
+              border: '1px dashed var(--border-light)',
               fontSize: 11,
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               display: 'flex',
               alignItems: 'center',
               gap: 8,
@@ -395,7 +396,7 @@ export function DeliverRepairModal({
 
           {/* ملاحظات التسليم */}
           <div>
-            <label style={{ fontSize: 11, color: '#94A3B8', display: 'block', marginBottom: 4 }}>
+            <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
               ملاحظات التسليم والضمان:
             </label>
             <Input
@@ -413,7 +414,7 @@ export function DeliverRepairModal({
               gap: 12,
               marginTop: 10,
               paddingTop: 12,
-              borderTop: '1px solid #262E3D',
+              borderTop: '1px solid var(--border-light)',
             }}
           >
             <Button variant="outline" type="button" onClick={onClose} disabled={isSubmitting}>

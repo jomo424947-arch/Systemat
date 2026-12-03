@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AppIcon } from './AppIcon';
+import { X } from 'lucide-react';
 import { sounds } from '../../lib/sounds';
 
 export interface ModalProps {
@@ -41,12 +41,13 @@ export function Modal({
 
   return (
     <div
+      className="app-modal-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
+        backgroundColor: 'rgba(10, 9, 16, 0.56)',
+        backdropFilter: 'blur(4px)',
+        WebkitBackdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -61,37 +62,48 @@ export function Modal({
       }}
     >
       <div
-        className="glass-card animate-scale-in"
+        className="glass-card animate-scale-in app-modal-dialog"
         style={{
           width,
-          maxWidth: '92vw',
-          maxHeight: '90vh',
+          maxWidth: '94vw',
+          maxHeight: '90dvh',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.6)',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
-          borderRadius: 16,
+          boxShadow: 'var(--shadow-lg)',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
+          borderRadius: 14,
           padding: 0,
           overflow: 'hidden',
           fontFamily: 'var(--font-family)',
-          color: '#F8FAFC',
+          color: 'var(--text-main)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
+          className="app-modal-header"
           style={{
-            padding: '16px 22px',
-            borderBottom: '1px solid #262E3D',
+            padding: '15px 20px',
+            borderBottom: '1px solid var(--border-light)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: '#1C222D',
+            gap: 10,
+            backgroundColor: 'var(--bg-surface-soft)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             {icon}
-            <h3 style={{ fontSize: 17, fontWeight: 800, color: '#F8FAFC', margin: 0 }}>
+            <h3
+              style={{
+                fontSize: 15.5,
+                fontWeight: 700,
+                color: 'var(--text-main)',
+                margin: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {title}
             </h3>
           </div>
@@ -102,26 +114,26 @@ export function Modal({
               onClose();
             }}
             style={{
-              background: 'none',
+              background: 'transparent',
               border: 'none',
               cursor: 'pointer',
-              color: '#94A3B8',
+              color: 'var(--text-muted)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              transition: 'background 0.15s ease',
+              width: 34,
+              height: 34,
+              borderRadius: 7,
+              flexShrink: 0,
             }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#0B0E14')}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
           >
-            <AppIcon name="close" size={18} />
+            <X size={18} />
           </button>
         </div>
 
-        <div className="modal-beige-content" style={{ padding: 22, overflowY: 'auto', color: '#F8FAFC' }}>{children}</div>
+        <div className="modal-beige-content app-modal-body" style={{ padding: 20, overflowY: 'auto', color: 'var(--text-main)' }}>
+          {children}
+        </div>
       </div>
     </div>
   );

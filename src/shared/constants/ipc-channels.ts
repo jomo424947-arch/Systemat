@@ -182,6 +182,13 @@ export const IPC_CHANNELS = {
   SERIALS_CREATE: 'serials:create',
   SERIALS_UPDATE_STATUS: 'serials:update-status',
 
+  // Phone Extensions: Electronic Wallets & Used Phones KYC
+  WALLETS_LIST: 'wallets:list',
+  WALLETS_CREATE: 'wallets:create',
+  WALLETS_SUMMARY: 'wallets:summary',
+  USED_PHONES_LIST: 'used-phones:list',
+  USED_PHONES_CREATE: 'used-phones:create',
+
   // Cloud & Supabase Integration (Optional Features)
   CLOUD_GET_STATUS: 'cloud:getStatus',
   CLOUD_BACKUP_NOW: 'cloud:backupNow',
@@ -189,6 +196,52 @@ export const IPC_CHANNELS = {
   CLOUD_RESTORE: 'cloud:restore',
   CLOUD_SET_AUTO_BACKUP: 'cloud:setAutoBackup',
   CLOUD_VERIFY_LICENSE: 'cloud:verifyLicense',
+
+  // Systemat Unified Tenant Auth & Bidirectional Sync
+  TENANT_GET_PROFILE: 'tenant:get-profile',
+  TENANT_REGISTER: 'tenant:register',
+  TENANT_CLOUD_LOGIN: 'tenant:cloud-login',
+  TENANT_GOOGLE_VERIFY: 'tenant:google-verify',
+  TENANT_GOOGLE_AUTH: 'tenant:google-auth',
+  TENANT_GOOGLE_CANCEL: 'tenant:google-cancel',
+  TENANT_REFRESH_PROFILE: 'tenant:refresh-profile',
+  TENANT_UPDATE_PREFERENCES: 'tenant:update-preferences',
+  TENANT_SIGN_OUT_CLOUD: 'tenant:sign-out-cloud',
+  TENANT_UNLINK_STORE: 'tenant:unlink-store',
+  SYNC_GET_STATUS: 'sync:get-status',
+  SYNC_NOW: 'sync:now',
+  SYNC_FULL_PULL: 'sync:full-pull',
+
+  // Embedded Super-Admin Portal (TypeScript + .env Auth)
+  ADMIN_GET_ENV_INFO: 'super-admin:get-env-info',
+  ADMIN_GET_SESSION: 'super-admin:get-session',
+  ADMIN_LOGIN: 'super-admin:login',
+  ADMIN_LOGOUT: 'super-admin:logout',
+  ADMIN_GET_OVERVIEW: 'super-admin:get-overview',
+  ADMIN_CREATE_TENANT: 'super-admin:create-tenant',
+  ADMIN_UPDATE_TENANT: 'super-admin:update-tenant',
+  ADMIN_REGEN_LICENSE: 'super-admin:regen-license',
+  ADMIN_DELETE_TENANT: 'super-admin:delete-tenant',
+  ADMIN_RESTORE_TENANT: 'super-admin:restore-tenant',
+  ADMIN_APPROVE_ALL_PENDING: 'super-admin:approve-all-pending',
+  ADMIN_INSPECT_TENANT: 'super-admin:inspect-tenant',
+  ADMIN_TOGGLE_DEVICE: 'super-admin:toggle-device',
+  ADMIN_UNBIND_DEVICES: 'super-admin:unbind-devices',
+  ADMIN_DELETE_CLOUD_BACKUP: 'super-admin:delete-cloud-backup',
+  ADMIN_LIST_AUTH_USERS: 'super-admin:list-auth-users',
+  ADMIN_CREATE_AUTH_USER: 'super-admin:create-auth-user',
+  ADMIN_RESET_AUTH_PASSWORD: 'super-admin:reset-auth-password',
+  ADMIN_TOGGLE_AUTH_BAN: 'super-admin:toggle-auth-ban',
+  ADMIN_DELETE_AUTH_USER: 'super-admin:delete-auth-user',
+  ADMIN_ADD_ADMIN_USER: 'super-admin:add-admin-user',
+  ADMIN_REMOVE_ADMIN_USER: 'super-admin:remove-admin-user',
+  ADMIN_UPSERT_PLATFORM_SETTINGS: 'super-admin:upsert-platform-settings',
+  ADMIN_DELETE_PLATFORM_SETTING: 'super-admin:delete-platform-setting',
+  ADMIN_LOCAL_OVERVIEW: 'super-admin:local-overview',
+  ADMIN_LOCAL_UPDATE_SETTING: 'super-admin:local-update-setting',
+  ADMIN_LOCAL_UPDATE_USER: 'super-admin:local-update-user',
+  ADMIN_LOCAL_MAINTENANCE: 'super-admin:local-maintenance',
+  ADMIN_LOCAL_SWITCH_DB: 'super-admin:local-switch-db',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

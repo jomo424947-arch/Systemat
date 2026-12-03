@@ -21,7 +21,7 @@ describe('CloudLicenseService (إدارة التراخيص، فترة السما
   test('توليد معرف جهاز ثابت وحفظه في الإعدادات', () => {
     const id1 = licenseService.getMachineId();
     expect(id1).toBeDefined();
-    expect(id1.startsWith('JKR-')).toBe(true);
+    expect(id1.startsWith('SYS-')).toBe(true);
 
     // التحقق من الثبات
     const id2 = licenseService.getMachineId();

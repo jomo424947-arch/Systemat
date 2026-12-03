@@ -1,12 +1,13 @@
 /**
- * معالجات IPC للمشتريات والموردين
+ * معالجات IPC للمشتريات والموردين (محمية بصلاحيات PURCHASES_CREATE / PURCHASES_MANAGE)
  */
 
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../../shared/constants/ipc-channels';
+import { PERMISSIONS } from '../../../shared/constants/permissions';
 import { purchasesService } from '../../services/purchases.service';
 import { suppliersService } from '../../services/suppliers.service';
-import { sessionService } from '../../services/session.service';
+import { requireAuthAndPermission } from '../security-guard';
 import {
   CreatePurchaseInput,
   CreateSupplierInput,
@@ -14,18 +15,12 @@ import {
 } from '../../../shared/types/purchases.types';
 
 export function registerPurchasesIpcHandlers(): void {
-  // ==========================================
-  // Suppliers Handlers
-  // ==========================================
-
   // قائمة الموردين
   ipcMain.handle(
     IPC_CHANNELS.SUPPLIERS_LIST,
-    async (
-      _event,
-      filters?: { search?: string; isActive?: boolean; limit?: number }
-    ) => {
+    async (_event, filters?: { search?: string; isActive?: boolean; limit?: number }) => {
       try {
+        requireAuthAndPermission(PERMISSIONS.PURCHASES_CREATE);
         const data = await suppliersService.list(filters);
         return { success: true, data };
       } catch (err: unknown) {
@@ -37,6 +32,7 @@ export function registerPurchasesIpcHandlers(): void {
   // متوافق مع القناة السابقة
   ipcMain.handle(IPC_CHANNELS.PURCHASES_GET_SUPPLIERS, async () => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PURCHASES_CREATE);
       const data = await suppliersService.list({ isActive: true });
       return { success: true, data };
     } catch (err: unknown) {
@@ -47,6 +43,7 @@ export function registerPurchasesIpcHandlers(): void {
   // تفاصيل مورد
   ipcMain.handle(IPC_CHANNELS.SUPPLIERS_GET, async (_event, id: number) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PURCHASES_CREATE);
       const data = await suppliersService.getById(id);
       return { success: true, data };
     } catch (err: unknown) {
@@ -59,8 +56,8 @@ export function registerPurchasesIpcHandlers(): void {
     IPC_CHANNELS.SUPPLIERS_CREATE,
     async (_event, params: { data: CreateSupplierInput; userId?: number }) => {
       try {
-        const effectiveUserId = params?.userId || sessionService.getCurrentUserId() || 1;
-        const data = await suppliersService.create(params.data, effectiveUserId);
+        const actor = requireAuthAndPermission(PERMISSIONS.PURCHASES_MANAGE);
+        const data = await suppliersService.create(params.data, actor.id);
         return { success: true, data };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -73,8 +70,8 @@ export function registerPurchasesIpcHandlers(): void {
     IPC_CHANNELS.SUPPLIERS_UPDATE,
     async (_event, params: { id: number; data: UpdateSupplierInput; userId?: number }) => {
       try {
-        const effectiveUserId = params?.userId || sessionService.getCurrentUserId() || 1;
-        const data = await suppliersService.update(params.id, params.data, effectiveUserId);
+        const actor = requireAuthAndPermission(PERMISSIONS.PURCHASES_MANAGE);
+        const data = await suppliersService.update(params.id, params.data, actor.id);
         return { success: true, data };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -87,8 +84,8 @@ export function registerPurchasesIpcHandlers(): void {
     IPC_CHANNELS.SUPPLIERS_ARCHIVE,
     async (_event, params: { id: number; userId?: number }) => {
       try {
-        const effectiveUserId = params?.userId || sessionService.getCurrentUserId() || 1;
-        await suppliersService.archive(params.id, effectiveUserId);
+        const actor = requireAuthAndPermission(PERMISSIONS.PURCHASES_MANAGE);
+        await suppliersService.archive(params.id, actor.id);
         return { success: true };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -104,6 +101,7 @@ export function registerPurchasesIpcHandlers(): void {
       params: { supplierId: number; dateRange?: { from?: string; to?: string } }
     ) => {
       try {
+        requireAuthAndPermission(PERMISSIONS.PURCHASES_MANAGE);
         const data = await suppliersService.getStatement(params.supplierId, params.dateRange);
         return { success: true, data };
       } catch (err: unknown) {
@@ -125,10 +123,10 @@ export function registerPurchasesIpcHandlers(): void {
     }
   ) => {
     try {
-      const effectiveUserId = params?.userId || sessionService.getCurrentUserId() || 1;
+      const actor = requireAuthAndPermission(PERMISSIONS.PURCHASES_MANAGE);
       const data = await suppliersService.recordPayment({
         ...params,
-        userId: effectiveUserId,
+        userId: actor.id,
       });
       return { success: true, data };
     } catch (err: unknown) {
@@ -139,19 +137,15 @@ export function registerPurchasesIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.SUPPLIERS_PAY, recordPaymentHandler);
   ipcMain.handle(IPC_CHANNELS.PURCHASES_RECORD_PAYMENT, recordPaymentHandler);
 
-  // ==========================================
-  // Purchases Handlers
-  // ==========================================
-
   // إنشاء فاتورة شراء
   ipcMain.handle(
     IPC_CHANNELS.PURCHASES_CREATE_INVOICE,
     async (_event, input: CreatePurchaseInput) => {
       try {
-        const effectiveUserId = input.user_id || sessionService.getCurrentUserId() || 1;
+        const actor = requireAuthAndPermission(PERMISSIONS.PURCHASES_CREATE);
         const data = await purchasesService.create({
           ...input,
-          user_id: effectiveUserId,
+          user_id: actor.id,
         });
         return { success: true, data };
       } catch (err: unknown) {
@@ -175,6 +169,7 @@ export function registerPurchasesIpcHandlers(): void {
       }
     ) => {
       try {
+        requireAuthAndPermission(PERMISSIONS.PURCHASES_CREATE);
         const data = await purchasesService.list(filters);
         return { success: true, data };
       } catch (err: unknown) {
@@ -186,6 +181,7 @@ export function registerPurchasesIpcHandlers(): void {
   // جلب فاتورة شراء بالمعرف
   ipcMain.handle(IPC_CHANNELS.PURCHASES_GET, async (_event, id: number) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PURCHASES_CREATE);
       const data = await purchasesService.getById(id);
       return { success: true, data };
     } catch (err: unknown) {
@@ -201,12 +197,16 @@ export function registerPurchasesIpcHandlers(): void {
       params: {
         purchaseId: number;
         items: Array<{ purchaseItemId: number; qty: number }>;
-        userId: number;
+        userId?: number;
         note?: string | null;
       }
     ) => {
       try {
-        const data = await purchasesService.createReturn(params);
+        const actor = requireAuthAndPermission(PERMISSIONS.PURCHASES_MANAGE);
+        const data = await purchasesService.createReturn({
+          ...params,
+          userId: actor.id,
+        });
         return { success: true, data };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -217,6 +217,7 @@ export function registerPurchasesIpcHandlers(): void {
   // تاريخ تكلفة الصنف
   ipcMain.handle(IPC_CHANNELS.PURCHASES_COST_HISTORY, async (_event, variantId: number) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PRODUCTS_VIEW_COST);
       const data = await purchasesService.getCostHistory(variantId);
       return { success: true, data };
     } catch (err: unknown) {
@@ -227,6 +228,7 @@ export function registerPurchasesIpcHandlers(): void {
   // مقارنة تكلفة الصنف بين الموردين
   ipcMain.handle(IPC_CHANNELS.PURCHASES_COST_COMPARISON, async (_event, variantId: number) => {
     try {
+      requireAuthAndPermission(PERMISSIONS.PRODUCTS_VIEW_COST);
       const data = await purchasesService.getCostComparison(variantId);
       return { success: true, data };
     } catch (err: unknown) {

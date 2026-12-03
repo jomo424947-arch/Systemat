@@ -8,6 +8,7 @@ export default defineConfig({
     include: ['tests/**/*.{test,spec}.ts'],
     testTimeout: 20000,
     hookTimeout: 30000,
+    isolate: false,
   },
   resolve: {
     alias: {

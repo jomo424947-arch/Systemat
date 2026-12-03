@@ -1,6 +1,6 @@
 /**
  * خدمة القفل التلقائي للشاشة (Auto-Lock Service)
- * تقفل شاشة التطبيق بعد فترة من الخمول لحماية النظام من التلاعب إذا ترك الكاشير الكاونتر
+ * تقفل شاشة التطبيق بعد فترة من الخمول لحماية النظام، وتدعم التحديث اللحظي من الإعدادات وتعطيل القفل عند القيمة 0
  */
 
 import { BrowserWindow } from 'electron';
@@ -15,7 +15,7 @@ export class AutoLockService {
   private sessionService: SessionService;
   private isLocked: boolean = false;
   private timer: NodeJS.Timeout | null = null;
-  private lockTimeoutMs: number = 5 * 60 * 1000; // 5 دقائق افتراضياً
+  private lockTimeoutMs: number = 5 * 60 * 1000;
   private windowRef: BrowserWindow | null = null;
 
   constructor(
@@ -32,9 +32,6 @@ export class AutoLockService {
     return this.db ?? getDatabase();
   }
 
-  /**
-   * ربط النافذة الرئيسية وتحميل مدة القفل من الإعدادات
-   */
   initialize(mainWindow: BrowserWindow): void {
     this.windowRef = mainWindow;
     this.refreshTimeoutFromSettings();
@@ -42,7 +39,7 @@ export class AutoLockService {
   }
 
   /**
-   * تحديث مهلة الخمول من جدول الإعدادات
+   * تحديث مهلة الخمول فوراً من جدول الإعدادات (القيمة 0 تعني تعطيل القفل التلقائي)
    */
   refreshTimeoutFromSettings(): void {
     try {
@@ -51,16 +48,21 @@ export class AutoLockService {
         .prepare("SELECT value FROM settings WHERE key = 'auto_lock_minutes'")
         .get() as { value: string } | undefined;
 
-      const minutes = row?.value ? parseInt(row.value, 10) : 5;
-      this.lockTimeoutMs = (minutes > 0 ? minutes : 5) * 60 * 1000;
+      if (row?.value !== undefined && row.value !== '') {
+        const minutes = parseInt(row.value, 10);
+        if (!isNaN(minutes) && minutes >= 0) {
+          this.lockTimeoutMs = minutes * 60 * 1000;
+          this.resetTimer();
+          return;
+        }
+      }
+      this.lockTimeoutMs = 5 * 60 * 1000;
+      this.resetTimer();
     } catch {
       this.lockTimeoutMs = 5 * 60 * 1000;
     }
   }
 
-  /**
-   * إعادة ضبط مؤقت الخمول عند حدوث أي نشاط (نقر، ضغط مفتاح، مسح باركود)
-   */
   recordActivity(): void {
     if (this.isLocked) return;
     this.resetTimer();
@@ -69,6 +71,7 @@ export class AutoLockService {
   private resetTimer(): void {
     if (this.timer) {
       clearTimeout(this.timer);
+      this.timer = null;
     }
 
     if (this.lockTimeoutMs > 0 && this.sessionService.isAuthenticated()) {
@@ -78,9 +81,6 @@ export class AutoLockService {
     }
   }
 
-  /**
-   * قفل الشاشة فورياً
-   */
   lock(): void {
     if (this.isLocked) return;
     this.isLocked = true;
@@ -100,15 +100,11 @@ export class AutoLockService {
       });
     }
 
-    // إرسال تنبيه القفل لنافذة العرض
     if (this.windowRef && !this.windowRef.isDestroyed()) {
       this.windowRef.webContents.send('system:lock-state-changed', { isLocked: true });
     }
   }
 
-  /**
-   * فتح قفل الشاشة بعد إدخال PIN الصحيح
-   */
   unlock(): void {
     this.isLocked = false;
     this.resetTimer();

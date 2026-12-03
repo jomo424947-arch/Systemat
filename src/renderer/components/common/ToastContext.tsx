@@ -127,19 +127,19 @@ export function ToastProvider({ children }: { children: React.ReactNode }): Reac
                       fontWeight: 600,
                       fontSize: 14,
                       color: isErr
-                        ? '#962B34'
+                        ? 'var(--color-danger-text)'
                         : isSucc
-                        ? '#21633D'
+                        ? 'var(--color-success-text)'
                         : isWarn
-                        ? '#7A5A12'
-                        : '#2B4A3E',
+                        ? 'var(--badge-warn-text)'
+                        : 'var(--color-info-text)',
                       marginBottom: 2,
                     }}
                   >
                     {toast.title}
                   </div>
                 )}
-                <div style={{ fontSize: 13, color: '#333735', lineHeight: 1.4 }}>
+                <div style={{ fontSize: 13, color: 'var(--text-main)', lineHeight: 1.45 }}>
                   {toast.message}
                 </div>
               </div>

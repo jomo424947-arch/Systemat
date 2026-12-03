@@ -13,6 +13,8 @@ export const createProductVariantSchema = z.object({
   min_stock: z.number().int().nonnegative().optional(),
   max_stock_level: z.number().int().nonnegative().optional().nullable(),
   initial_stock: z.number().int().nonnegative().optional().default(0),
+  batch_no: z.string().optional().nullable(),
+  expiry_date: z.string().optional().nullable(),
   barcodes: z.array(z.string().min(1)).default([]),
 });
 
@@ -20,8 +22,11 @@ export const createProductSchema = z.object({
   name_ar: z.string().min(1, 'الاسم بالعربية مطلوب'),
   name_en: z.string().optional().nullable(),
   category_id: z.number().int().positive().optional().nullable(),
+  category_name: z.string().optional().nullable(),
   brand_id: z.number().int().positive().optional().nullable(),
+  brand_name: z.string().optional().nullable(),
   description: z.string().optional().nullable(),
+  metadata: z.record(z.unknown()).optional().nullable(),
   unit: z.string().default('قطعة'),
   variants: z.array(createProductVariantSchema).min(1, 'يجب إضافة variant واحد على الأقل'),
 });

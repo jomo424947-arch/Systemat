@@ -1,5 +1,5 @@
 /**
- * نقطة تصدير وحدة الخدمات السحابية والنسخ الاحتياطي المشفر
+ * نقطة تصدير وتهيئة وحدة الخدمات السحابية والمزامنة لمنصة سيستمات (Systemat)
  */
 
 export * from './env-loader';
@@ -11,48 +11,58 @@ export * from './cloud-restore.service';
 export * from './retry-queue.service';
 
 import { loadCloudEnv } from './env-loader';
-import { cloudLicenseService } from './license.service';
+import { ensureCloudSession } from './supabase-client';
 import { cloudBackupService } from './cloud-backup.service';
 import { cloudRetryQueueService } from './retry-queue.service';
+import { syncEngineService } from '../sync';
+import { tenantAuthService } from '../services/tenant-auth.service';
 
 /**
- * تهيئة الخدمات السحابية غير المتزامنة عند إقلاع التطبيق
- * تفشل بصمت وأمان تام إذا كان الجهاز أوفلاين دون إعاقة أي عملية
+ * تهيئة الخدمات السحابية والمزامنة غير المتزامنة عند إقلاع التطبيق
+ * تفشل بصمت وأمان تام إذا كان الجهاز أوفلاين دون إعاقة أي عملية بيع
  */
 export async function initializeCloudFeatures(): Promise<void> {
-  // 1. تحميل متغيرات البيئة من .env
   const config = loadCloudEnv();
   if (!config.isConfigured) {
-    console.log('[Cloud] المتغيرات السحابية غير معينة (.env فارغ أو غير موجود) - النظام يعمل 100% أوفلاين');
+    console.log('[Systemat Cloud] المتغيرات السحابية غير مضبوطة - النظام يعمل 100% أوفلاين');
     return;
   }
 
-  console.log('[Cloud] جاري تهيئة الخدمات السحابية الاختيارية...');
+  console.log('[Systemat Cloud] جاري تهيئة الجلسة السحابية ومحرك المزامنة...');
 
-  // 2. التحقق من الترخيص بالخلفية
+  // 1. استعادة الجلسة السحابية المشفرة وتحديث ملف المتجر
   try {
-    const status = await cloudLicenseService.verifyLicenseOnline();
-    if (status.isOnline) {
-      console.log(`[Cloud] حالة الترخيص: ${status.status} (${status.customerName || 'غير مسمى'})`);
+    const sessionInfo = await ensureCloudSession();
+    if (sessionInfo.authenticated) {
+      const refreshed = await tenantAuthService.refreshTenantProfileOnline();
+      if (refreshed) {
+        console.log(
+          `[Systemat Cloud] متجر متصل: ${refreshed.store_name} (${refreshed.business_type} | ${refreshed.subscription_status})`
+        );
+      }
+      // 2. تشغيل دورة مزامنة أولية (Push + Pull)
+      syncEngineService.syncNow().catch((err) => {
+        console.warn('[Systemat Sync] تعذر المزامنة الأولية (أوفلاين):', err);
+      });
     } else {
-      console.log('[Cloud] الجهاز أوفلاين، تم اعتماد حالة الترخيص المحفوظة محلياً');
+      console.log('[Systemat Cloud] لا توجد جلسة سحابية نشطة بعد أو الجهاز أوفلاين');
     }
   } catch (err) {
-    console.warn('[Cloud] تعذر التحقق السحابي عند الإقلاع (أوفلاين):', err);
+    console.warn('[Systemat Cloud] استمرار العمل بالوضع الأوفلاين:', err);
   }
 
-  // 3. جدولة النسخ السحابي التلقائي
+  // 3. تشغيل عامل المزامنة الخلفي الدوري
+  try {
+    syncEngineService.startBackgroundWorker(45000);
+  } catch (err) {
+    console.warn('[Systemat Sync] تعذر تشغيل عامل المزامنة الدوري:', err);
+  }
+
+  // 4. جدولة النسخ السحابي المشفر وطابور إعادة المحاولة
   try {
     cloudBackupService.setupAutoBackupScheduler();
-  } catch (err) {
-    console.warn('[Cloud] تعذر إعداد جدولة النسخ السحابي:', err);
-  }
-
-  // 4. تشغيل طابور إعادة المحاولة
-  try {
     cloudRetryQueueService.startWorker();
   } catch (err) {
-    console.warn('[Cloud] تعذر تشغيل طابور إعادة المحاولة:', err);
+    console.warn('[Systemat Cloud] تعذر إعداد جدولة النسخ الاحتياطي:', err);
   }
 }
-

@@ -49,12 +49,23 @@ export function ReturnsScreen(): React.ReactElement {
   const [condition, setCondition] = useState<ReturnItemCondition>('good');
   const [reason, setReason] = useState('رغبة العميل (بدون عيب)');
   const [refundMethod, setRefundMethod] = useState<RefundMethod>('cash');
+  const [returnWindowDays, setReturnWindowDays] = useState<number>(14);
+  const [isCreditOnlySale, setIsCreditOnlySale] = useState<boolean>(false);
 
   const fetchReturnsData = async () => {
     setIsLoading(true);
     try {
       const electron = (window as any).electron;
       if (!electron) return;
+
+      // قراءة سياسة فترة الإرجاع من الإعدادات
+      if (electron.getSettings) {
+        const setRes = await electron.getSettings();
+        if (setRes?.success && setRes.data?.return_window_days) {
+          const days = parseInt(setRes.data.return_window_days, 10);
+          if (Number.isFinite(days) && days > 0) setReturnWindowDays(days);
+        }
+      }
 
       // 1. جلب المرتجعات
       if (electron.listReturns) {
@@ -104,6 +115,19 @@ export function ReturnsScreen(): React.ReactElement {
       const res = await getSaleFn(saleId);
       if (res?.success && res.data) {
         setSelectedSaleDetails(res.data);
+        // فحص ما إذا كانت الفاتورة آجلة بالكامل لتحويل طريقة الرد تلقائياً لخصم من مديونية العميل
+        const payments: Array<{ method: string; amount: number }> = res.data.payments || [];
+        const creditTotal = payments
+          .filter((p) => p.method === 'credit')
+          .reduce((s, p) => s + (p.amount || 0), 0);
+        const nonCreditTotal = payments
+          .filter((p) => p.method !== 'credit')
+          .reduce((s, p) => s + (p.amount || 0), 0);
+        const creditOnly = creditTotal > 0 && nonCreditTotal === 0 && Boolean(res.data.customer_id);
+        setIsCreditOnlySale(creditOnly);
+        if (creditOnly) {
+          setRefundMethod('credit');
+        }
         if (res.data.items && res.data.items.length > 0) {
           setSelectedItemId(res.data.items[0].id);
           setReturnQty(1);
@@ -113,6 +137,7 @@ export function ReturnsScreen(): React.ReactElement {
       } else {
         setSelectedSaleDetails(null);
         setSelectedItemId('');
+        setIsCreditOnlySale(false);
       }
     } catch (err) {
       console.error('Error fetching sale details:', err);
@@ -179,15 +204,14 @@ export function ReturnsScreen(): React.ReactElement {
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
+    <div className="resp-screen-root" style={{ display: 'flex', flexDirection: 'column', gap: 18, height: '100%' }}>
       {/* بطاقات الإحصائيات العلوية */}
-      {/* بطاقات الإحصائيات العلوية */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
+      <div className="resp-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>إجمالي المبالغ المستردة</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>إجمالي المبالغ المستردة</div>
           <div style={{ fontSize: 20, fontWeight: 800, color: '#EF4444', marginTop: 4 }}>
             {formatMoney(totalRefunded)}
           </div>
@@ -195,38 +219,40 @@ export function ReturnsScreen(): React.ReactElement {
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>عدد عمليات الإرجاع</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#FFB800', marginTop: 4 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>عدد عمليات الإرجاع</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--color-primary)', marginTop: 4 }}>
             {returns.length} عملية
           </div>
         </div>
 
         <div
           className="glass-card"
-          style={{ padding: '16px 18px', backgroundColor: '#161B22', border: '1px solid #262E3D' }}
+          style={{ padding: '16px 18px', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-light)' }}
         >
-          <div style={{ fontSize: 12.5, color: '#94A3B8', fontWeight: 600 }}>سياسة الإرجاع والاستبدال</div>
+          <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>سياسة الإرجاع والاستبدال</div>
           <div style={{ fontSize: 14, fontWeight: 700, color: '#10B981', marginTop: 4 }}>
-            14 يوماً مع إرجاع فوري للمخزون
+            {returnWindowDays} يوماً مع إرجاع فوري للمخزون
           </div>
         </div>
       </div>
 
       {/* شريط الإجراءات والبحث */}
       <div
-        className="glass-card"
+        className="glass-card resp-toolbar"
         style={{
           padding: '12px 18px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          flexWrap: 'wrap',
+          gap: 10,
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
         }}
       >
-        <div style={{ width: 320 }}>
+        <div style={{ flex: '1 1 220px', minWidth: 160, maxWidth: 360 }}>
           <Input
             placeholder="بحث برقم المرتجع أو الفاتورة..."
             value={searchQuery}
@@ -235,7 +261,7 @@ export function ReturnsScreen(): React.ReactElement {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <Button
             variant="secondary"
             onClick={() => fetchReturnsData()}
@@ -270,14 +296,14 @@ export function ReturnsScreen(): React.ReactElement {
           flex: 1,
           padding: 0,
           overflow: 'hidden',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
           borderRadius: 14,
           display: 'flex',
           flexDirection: 'column',
         }}
       >
-        <div style={{ overflowY: 'auto', flex: 1 }}>
+        <div className="resp-table-scroll" style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
           {filteredReturns.length === 0 ? (
             <div
               style={{
@@ -287,10 +313,10 @@ export function ReturnsScreen(): React.ReactElement {
                 justifyContent: 'center',
                 padding: 48,
                 gap: 12,
-                color: '#94A3B8',
+                color: 'var(--text-muted)',
               }}
             >
-              <RotateCcw size={42} opacity={0.4} color="#94A3B8" />
+              <RotateCcw size={42} opacity={0.4} color="var(--text-muted)" />
               <div style={{ fontSize: 15, fontWeight: 600 }}>لا توجد عمليات مرتجع مسجلة بعد</div>
               <div style={{ fontSize: 12 }}>
                 عند إرجاع أي صنف مرتبط بفاتورة مبيعات، سيتم توثيقه وتعديل المخزون والخزنة آلياً هنا
@@ -299,13 +325,13 @@ export function ReturnsScreen(): React.ReactElement {
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
               <thead>
-                <tr style={{ background: '#1C222D', borderBottom: '1px solid #262E3D' }}>
-                  <th style={{ width: '10%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>رقم المرتجع</th>
-                  <th style={{ width: '14%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>الفاتورة الأصلية</th>
-                  <th style={{ width: '16%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>تاريخ المرتجع</th>
-                  <th style={{ width: '16%', padding: '12px 16px', textAlign: 'left', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>المبلغ المسترد</th>
-                  <th style={{ width: '14%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>طريقة الرد</th>
-                  <th style={{ width: '30%', padding: '12px 16px', color: '#94A3B8', fontSize: 13, fontWeight: 700 }}>سبب الإرجاع</th>
+                <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)' }}>
+                  <th style={{ width: '10%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>رقم المرتجع</th>
+                  <th style={{ width: '14%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>الفاتورة الأصلية</th>
+                  <th style={{ width: '16%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>تاريخ المرتجع</th>
+                  <th style={{ width: '16%', padding: '12px 16px', textAlign: 'left', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>المبلغ المسترد</th>
+                  <th style={{ width: '14%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>طريقة الرد</th>
+                  <th style={{ width: '30%', padding: '12px 16px', color: 'var(--text-muted)', fontSize: 13, fontWeight: 700 }}>سبب الإرجاع</th>
                 </tr>
               </thead>
               <tbody>
@@ -330,7 +356,7 @@ export function ReturnsScreen(): React.ReactElement {
                       <span
                         style={{
                           fontFamily: 'monospace',
-                          backgroundColor: '#F0F3F1',
+                          backgroundColor: 'var(--bg-surface-soft)',
                           padding: '3px 8px',
                           borderRadius: 6,
                           fontSize: 12,
@@ -369,7 +395,7 @@ export function ReturnsScreen(): React.ReactElement {
         icon={<GlassIcon icon={RotateCcw} size="sm" variant="danger" />}
         width={540}
       >
-        <form onSubmit={handleCreateReturn} style={{ display: 'flex', flexDirection: 'column', gap: 14, direction: 'rtl' }}>
+        <form onSubmit={handleCreateReturn} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
               اختر فاتورة المبيعات الأصلية *
@@ -436,7 +462,7 @@ export function ReturnsScreen(): React.ReactElement {
             </div>
           ) : null}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
                 الكمية المراد إرجاعها *
@@ -478,7 +504,7 @@ export function ReturnsScreen(): React.ReactElement {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="resp-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }}>
                 طريقة رد المبلغ للعميل *
@@ -489,9 +515,14 @@ export function ReturnsScreen(): React.ReactElement {
                 className="in"
                 style={{ height: 44, width: '100%' }}
               >
-                <option value="cash">نقداً من الدرج (كاش)</option>
-                <option value="credit">رصيد دائن للعميل</option>
+                {!isCreditOnlySale && <option value="cash">نقداً من الدرج (كاش)</option>}
+                <option value="credit">رصيد دائن / خصم من مديونية العميل</option>
               </select>
+              {isCreditOnlySale && (
+                <div style={{ fontSize: 11, color: '#D97706', marginTop: 4, fontWeight: 600 }}>
+                  فاتورة آجلة: يتم خصم قيمة المرتجع من مديونية العميل تلقائياً
+                </div>
+              )}
             </div>
 
             <div>

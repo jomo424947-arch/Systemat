@@ -159,7 +159,7 @@ export function AuditLogPage(): React.ReactElement {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* رأس الصفحة والإجراءات */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <GlassIcon icon={ShieldCheck} size="sm" variant="rose" glow />
           <div>
@@ -183,28 +183,28 @@ export function AuditLogPage(): React.ReactElement {
         className="glass-card"
         style={{
           padding: 16,
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
         }}
       >
         <form
           onSubmit={handleApplyFilter}
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr)) 110px 80px',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
             gap: 12,
             alignItems: 'flex-end',
           }}
         >
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#94A3B8' }}>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: 'var(--text-muted)' }}>
               المستخدم:
             </label>
             <select
               value={selectedUserId}
               onChange={(e) => setSelectedUserId(e.target.value)}
               className="in"
-              style={{ height: 40, fontSize: 13, backgroundColor: '#0B0E14', color: '#F8FAFC', border: '1px solid #262E3D' }}
+              style={{ height: 40, fontSize: 13, backgroundColor: 'var(--bg-app)', color: 'var(--text-main)', border: '1px solid var(--border-light)' }}
             >
               <option value="">جميع المستخدمين</option>
               {users.map((u) => (
@@ -216,7 +216,7 @@ export function AuditLogPage(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#94A3B8' }}>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: 'var(--text-muted)' }}>
               نوع الحركة / الإجراء:
             </label>
             <Input
@@ -228,7 +228,7 @@ export function AuditLogPage(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#94A3B8' }}>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: 'var(--text-muted)' }}>
               من تاريخ:
             </label>
             <Input
@@ -240,7 +240,7 @@ export function AuditLogPage(): React.ReactElement {
           </div>
 
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: '#94A3B8' }}>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4, color: 'var(--text-muted)' }}>
               إلى تاريخ:
             </label>
             <Input
@@ -265,35 +265,35 @@ export function AuditLogPage(): React.ReactElement {
 
       {/* جدول السجلات */}
       <div
-        className="glass-card"
+        className="glass-card resp-table-scroll"
         style={{
           padding: 0,
-          overflow: 'hidden',
-          backgroundColor: '#161B22',
-          border: '1px solid #262E3D',
+          overflowX: 'auto',
+          backgroundColor: 'var(--bg-surface)',
+          border: '1px solid var(--border-light)',
         }}
       >
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
           <thead>
-            <tr style={{ background: '#1C222D', borderBottom: '1.5px solid #262E3D' }}>
-              <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>#</th>
-              <th style={{ width: '18%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>التاريخ والوقت</th>
-              <th style={{ width: '18%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>المستخدم المنفذ</th>
-              <th style={{ width: '22%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>نوع الإجراء</th>
-              <th style={{ width: '26%', padding: '12px 16px', color: '#94A3B8', fontWeight: 600 }}>ملخص العملية</th>
-              <th style={{ width: '10%', padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>التفاصيل</th>
+            <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1.5px solid var(--border-light)' }}>
+              <th style={{ width: '6%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>#</th>
+              <th style={{ width: '18%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>التاريخ والوقت</th>
+              <th style={{ width: '18%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>المستخدم المنفذ</th>
+              <th style={{ width: '22%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>نوع الإجراء</th>
+              <th style={{ width: '26%', padding: '12px 16px', color: 'var(--text-muted)', fontWeight: 600 }}>ملخص العملية</th>
+              <th style={{ width: '10%', padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>التفاصيل</th>
             </tr>
           </thead>
           <tbody>
             {logs.map((log, idx) => (
-              <tr key={log.id} style={{ borderBottom: '1px solid #262E3D' }}>
-                <td style={{ padding: '12px 16px', textAlign: 'center', color: '#94A3B8', fontSize: 13 }}>
+              <tr key={log.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                <td style={{ padding: '12px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
                   {idx + 1}
                 </td>
-                <td style={{ padding: '12px 16px', fontSize: 12, color: '#94A3B8' }}>
+                <td style={{ padding: '12px 16px', fontSize: 12, color: 'var(--text-muted)' }}>
                   {log.createdAt}
                 </td>
-                <td style={{ padding: '12px 16px', fontWeight: 700, color: '#F8FAFC' }}>
+                <td style={{ padding: '12px 16px', fontWeight: 700, color: 'var(--text-main)' }}>
                   {log.displayName || log.username || `مستخدم #${log.userId}`}
                 </td>
                 <td style={{ padding: '12px 16px' }}>
@@ -304,7 +304,7 @@ export function AuditLogPage(): React.ReactElement {
                     padding: '12px 16px',
                     fontSize: 12,
                     fontFamily: 'monospace',
-                    color: '#CBD5E1',
+                    color: 'var(--text-secondary)',
                     maxWidth: 260,
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -346,7 +346,7 @@ export function AuditLogPage(): React.ReactElement {
         icon={<GlassIcon icon={ShieldCheck} size="sm" variant="rose" />}
         width={480}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, direction: 'rtl' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <pre
             style={{
               backgroundColor: '#1E2522',
