@@ -64,7 +64,8 @@ export class ReturnsService {
       const windowSetting = db
         .prepare("SELECT value FROM settings WHERE key = 'return_window_days'")
         .get() as { value: string } | undefined;
-      const windowDays = windowSetting ? parseInt(windowSetting.value, 10) || 14 : 14;
+      const parsedWindow = windowSetting ? parseInt(windowSetting.value, 10) : 14;
+      const windowDays = Number.isFinite(parsedWindow) && parsedWindow >= 0 ? parsedWindow : 14;
 
       const daysDiffRow = db
         .prepare(`
@@ -87,10 +88,15 @@ export class ReturnsService {
         unitRefund: number;
       }> = [];
 
+      const seenSaleItemIds = new Set<number>();
       for (const item of input.items) {
         if (item.qty <= 0) {
           throw new Error('كمية المرتجع يجب أن تكون أكبر من الصفر');
         }
+        if (seenSaleItemIds.has(item.sale_item_id)) {
+          throw new Error(`تم تكرار بند الفاتورة رقم ${item.sale_item_id} أكثر من مرة في نفس طلب المرتجع`);
+        }
+        seenSaleItemIds.add(item.sale_item_id);
 
         const saleItem = db
           .prepare('SELECT * FROM sale_items WHERE id = ? AND sale_id = ?')
@@ -436,7 +442,9 @@ export class ReturnsService {
     const windowSetting = db
       .prepare("SELECT value FROM settings WHERE key = 'return_window_days'")
       .get() as { value: string } | undefined;
-    const windowDays = windowSetting ? parseInt(windowSetting.value, 10) || 14 : 14;
+    const parsedWindowInternal = windowSetting ? parseInt(windowSetting.value, 10) : 14;
+    const windowDays =
+      Number.isFinite(parsedWindowInternal) && parsedWindowInternal >= 0 ? parsedWindowInternal : 14;
     const daysDiffRow = db
       .prepare("SELECT CAST(julianday(date('now')) - julianday(date(?)) AS INTEGER) as days_diff")
       .get(sale.created_at) as { days_diff: number };
@@ -447,8 +455,13 @@ export class ReturnsService {
     let totalRefund = 0;
     const validatedItems: any[] = [];
 
+    const seenInternalItemIds = new Set<number>();
     for (const item of input.items) {
       if (item.qty <= 0) throw new Error('كمية المرتجع يجب أن تكون أكبر من الصفر');
+      if (seenInternalItemIds.has(item.sale_item_id)) {
+        throw new Error(`تم تكرار بند الفاتورة رقم ${item.sale_item_id} أكثر من مرة في نفس طلب الاستبدال`);
+      }
+      seenInternalItemIds.add(item.sale_item_id);
       const saleItem = db
         .prepare('SELECT * FROM sale_items WHERE id = ? AND sale_id = ?')
         .get(item.sale_item_id, input.sale_id) as any;

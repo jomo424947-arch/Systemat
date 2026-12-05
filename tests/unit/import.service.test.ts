@@ -101,4 +101,27 @@ describe('ImportService (CSV/Excel Import Engine)', () => {
     expect(products[0].variants[0].total_stock).toBe(12);
     expect(products[0].variants[1].total_stock).toBe(8);
   });
+
+  test('عدم مضاعفة الرصيد الافتتاحي عند تمرير actorUserId ودعم UTF-8 BOM في CSV', async () => {
+    const ownerRes = db
+      .prepare(
+        `INSERT INTO users (uuid, username, display_name, password_hash, role, is_active, created_at)
+         VALUES ('00000000-0000-4000-8000-000000000001', 'owner_imp', 'مالك', 'hash', 'owner', 1, datetime('now'))`
+      )
+      .run();
+    const actorUserId = Number(ownerRes.lastInsertRowid);
+
+    const bomCsv = '\uFEFFاسم المنتج,القسم,سعر البيع,الباركود,الرصيد الافتتاحي\n"شاحن سريع, 65W",شواحن,450,6229998887771,10';
+    const parsed = importService.parseCsv(bomCsv);
+    expect(parsed.length).toBe(1);
+    expect(parsed[0].name_ar).toBe('شاحن سريع, 65W');
+    expect(parsed[0].initial_stock).toBe(10);
+
+    const res = await importService.executeImport(parsed, actorUserId);
+    expect(res.success).toBe(true);
+
+    const products = await productsService.searchProducts('شاحن سريع');
+    expect(products.length).toBe(1);
+    expect(products[0].variants[0].total_stock).toBe(10); // بالضبط 10 وليس 20
+  });
 });

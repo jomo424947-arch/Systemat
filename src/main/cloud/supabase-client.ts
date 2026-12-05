@@ -162,6 +162,9 @@ export function getSupabaseClient(): SupabaseClient | null {
 export async function ensureCloudSession(db?: Database.Database): Promise<{
   client: SupabaseClient | null;
   authenticated: boolean;
+  revoked?: boolean;
+  revokedReason?: 'ACCOUNT_BANNED' | 'ACCOUNT_DELETED';
+  revokedMessage?: string;
   email?: string;
   userId?: string;
 }> {
@@ -169,6 +172,33 @@ export async function ensureCloudSession(db?: Database.Database): Promise<{
   if (!client) {
     return { client: null, authenticated: false };
   }
+
+  const classifyAuthRevocation = (errMsg: string): {
+    revoked: boolean;
+    reason?: 'ACCOUNT_BANNED' | 'ACCOUNT_DELETED';
+    message?: string;
+  } => {
+    const lower = (errMsg || '').toLowerCase();
+    if (lower.includes('banned') || lower.includes('user_banned')) {
+      return {
+        revoked: true,
+        reason: 'ACCOUNT_BANNED',
+        message: 'تم حظر حسابك من قبل إدارة سيستمات. تم مسح البيانات المحلية من هذا الجهاز.',
+      };
+    }
+    if (
+      lower.includes('user_not_found') ||
+      lower.includes('user from sub claim in jwt does not exist') ||
+      lower.includes('user does not exist')
+    ) {
+      return {
+        revoked: true,
+        reason: 'ACCOUNT_DELETED',
+        message: 'تم حذف حسابك من قبل إدارة سيستمات. تم مسح البيانات المحلية من هذا الجهاز.',
+      };
+    }
+    return { revoked: false };
+  };
 
   try {
     const current = await client.auth.getSession();
@@ -192,6 +222,16 @@ export async function ensureCloudSession(db?: Database.Database): Promise<{
     });
 
     if (error || !data.session) {
+      const check = classifyAuthRevocation(error?.message || '');
+      if (check.revoked) {
+        return {
+          client,
+          authenticated: false,
+          revoked: true,
+          revokedReason: check.reason,
+          revokedMessage: check.message,
+        };
+      }
       return { client, authenticated: false };
     }
 
@@ -202,7 +242,17 @@ export async function ensureCloudSession(db?: Database.Database): Promise<{
       email: data.session.user?.email,
       userId: data.session.user?.id,
     };
-  } catch {
+  } catch (err: any) {
+    const check = classifyAuthRevocation(err?.message || '');
+    if (check.revoked) {
+      return {
+        client,
+        authenticated: false,
+        revoked: true,
+        revokedReason: check.reason,
+        revokedMessage: check.message,
+      };
+    }
     return { client, authenticated: false };
   }
 }

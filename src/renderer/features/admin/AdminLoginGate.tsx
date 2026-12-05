@@ -154,15 +154,19 @@ export function AdminLoginGate({ onAuthenticated, onExit }: AdminLoginGateProps)
           />
           <span className="badge badge-primary">
             <ShieldCheck size={13} />
-            <span>{bi('لوحة الإدارة المركزية المدمجة', 'Embedded Super-Admin Console')}</span>
+            <span>
+              {superAdminApi.isSubdomainMode()
+                ? bi('بوابة الإدارة المركزية · Subdomain', 'Super-Admin Subdomain Portal')
+                : bi('لوحة الإدارة المركزية المدمجة', 'Embedded Super-Admin Console')}
+            </span>
           </span>
           <h1 style={{ fontSize: 19, fontWeight: 800, margin: 0 }}>
             {bi('تسجيل دخول السوبر أدمن', 'Super-Admin Sign In')}
           </h1>
           <p style={{ fontSize: 12.5, color: 'var(--text-muted)', margin: 0, lineHeight: 1.6 }}>
             {bi(
-              'بيانات التحقق محمية ومقروءة مباشرة من ملف البيئة .env للتحكم الكامل بجميع المتاجر والسحابة.',
-              'Credentials are verified directly against your .env file for complete platform & store control.'
+              'بيانات التحقق محمية ومشفرة على الخادم للتحكم الكامل بجميع المتاجر والحسابات والحظر الفوري.',
+              'Credentials are verified securely server-side for complete platform, store & instant ban control.'
             )}
           </p>
         </div>

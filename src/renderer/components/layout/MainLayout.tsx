@@ -73,7 +73,27 @@ export function MainLayout({
         setMobileMenuOpen(false);
         return;
       }
+
+      // تجنب اختطاف الاختصارات أثناء الكتابة داخل حقول الإدخال أو أثناء فتح أي نافذة منبثقة
+      const target = e.target as HTMLElement | null;
+      const isTypingField =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      const hasOpenModal = Boolean(
+        document.querySelector('.app-modal-backdrop, [role="dialog"][aria-modal="true"]')
+      );
+
       if (hotkeyMap[e.key]) {
+        // الحفاظ على اختصارات نقطة البيع (F4 الدفع، F6 تعليق، F7 الفواتير المعلقة) دون مغادرة شاشة البيع
+        if (activeTab === 'pos' && (e.key === 'F4' || e.key === 'F6' || e.key === 'F7')) {
+          return;
+        }
+        if (hasOpenModal || (isTypingField && e.key !== 'F1')) {
+          return;
+        }
         const targetTab = hotkeyMap[e.key];
         if (!canAccessTab(targetTab)) return;
         e.preventDefault();
@@ -89,7 +109,7 @@ export function MainLayout({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onSelectTab, currentUser, mobileMenuOpen]);
+  }, [activeTab, onSelectTab, currentUser, mobileMenuOpen]);
 
   // عنوان ديناميكي حسب نوع النشاط للشاشات المتخصصة
   let pageTitle = t(tabTitleKeys[activeTab]);

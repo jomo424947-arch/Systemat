@@ -31,15 +31,14 @@ export function ConfirmDialog({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onCancel();
-      } else if (e.key === 'Enter') {
-        onConfirm();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onCancel, onConfirm]);
+  }, [isOpen, onCancel]);
 
   if (!isOpen) return null;
 
@@ -60,7 +59,10 @@ export function ConfirmDialog({
       onClick={onCancel}
     >
       <div
-        className="glass-card animate-scale-in"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="glass-card animate-scale-in app-modal-dialog"
         style={{
           width: '100%',
           maxWidth: 440,
@@ -85,6 +87,7 @@ export function ConfirmDialog({
           </div>
           <button
             type="button"
+            aria-label="إغلاق"
             onClick={onCancel}
             style={{
               background: 'none',

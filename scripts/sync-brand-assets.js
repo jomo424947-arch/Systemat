@@ -48,8 +48,11 @@ const icoTargets = [
   fs.mkdirSync(path.dirname(p), { recursive: true })
 );
 
+const icoSizes = [16, 32, 48, 64, 128, 256];
+const tempIcoPngs = Object.fromEntries(
+  icoSizes.map((s) => [s, path.join(rootDir, 'build', `_tmp_ico_${s}.png`)])
+);
 const tempPng192 = path.join(rootDir, 'build', '_tmp_192.png');
-const tempPng256 = path.join(rootDir, 'build', '_tmp_256.png');
 const tempPng512 = path.join(rootDir, 'build', '_tmp_512.png');
 const tempPng1024 = path.join(rootDir, 'build', '_tmp_1024.png');
 
@@ -67,8 +70,8 @@ function Save-ResizedPng($size, $outPath) {
   $g.Dispose()
   $bmp.Dispose()
 }
+${icoSizes.map((s) => `Save-ResizedPng ${s} '${tempIcoPngs[s].replace(/'/g, "''")}'`).join('\n')}
 Save-ResizedPng 192 '${tempPng192.replace(/'/g, "''")}'
-Save-ResizedPng 256 '${tempPng256.replace(/'/g, "''")}'
 Save-ResizedPng 512 '${tempPng512.replace(/'/g, "''")}'
 Save-ResizedPng 1024 '${tempPng1024.replace(/'/g, "''")}'
 $src.Dispose()
@@ -78,40 +81,51 @@ execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psS
   stdio: 'inherit',
 });
 
+const icoFrames = icoSizes.map((size) => ({
+  size,
+  buf: fs.readFileSync(tempIcoPngs[size]),
+}));
 const buf192 = fs.readFileSync(tempPng192);
-const pngBuf = fs.readFileSync(tempPng256);
+const pngBuf = icoFrames.find((f) => f.size === 256).buf;
 const buf512 = fs.readFileSync(tempPng512);
 const buf1024 = fs.readFileSync(tempPng1024);
-[tempPng192, tempPng256, tempPng512, tempPng1024].forEach((p) => fs.unlinkSync(p));
+[...Object.values(tempIcoPngs), tempPng192, tempPng512, tempPng1024].forEach((p) => fs.unlinkSync(p));
 
 pngTargets192.forEach((t) => fs.writeFileSync(t, buf192));
 pngTargets256.forEach((t) => fs.writeFileSync(t, pngBuf));
 pngTargets512.forEach((t) => fs.writeFileSync(t, buf512));
 pngTargets1024.forEach((t) => fs.writeFileSync(t, buf1024));
 
-// تغليف صورة PNG 256x256 داخل حاوية Windows ICO قياسية (Vista+ PNG-compressed ICO specification)
-function createIcoFromPng256(pngBuffer) {
+// تغليف جميع المقاسات (16/32/48/64/128/256) داخل حاوية Windows ICO متعددة الدقة لعرض مثالي في شريط المهام والمثبت
+function createMultiResIco(frames) {
+  const count = frames.length;
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0); // Reserved
   header.writeUInt16LE(1, 2); // Type 1 = ICO
-  header.writeUInt16LE(1, 4); // 1 image
+  header.writeUInt16LE(count, 4);
 
-  const entry = Buffer.alloc(16);
-  entry.writeUInt8(0, 0); // 0 means 256px width
-  entry.writeUInt8(0, 1); // 0 means 256px height
-  entry.writeUInt8(0, 2); // Palette
-  entry.writeUInt8(0, 3); // Reserved
-  entry.writeUInt16LE(1, 4); // Color planes
-  entry.writeUInt16LE(32, 6); // Bits per pixel
-  entry.writeUInt32LE(pngBuffer.length, 8); // Image data size
-  entry.writeUInt32LE(22, 12); // Offset (6 + 16)
+  let offset = 6 + count * 16;
+  const entries = [];
+  for (const frame of frames) {
+    const entry = Buffer.alloc(16);
+    entry.writeUInt8(frame.size >= 256 ? 0 : frame.size, 0);
+    entry.writeUInt8(frame.size >= 256 ? 0 : frame.size, 1);
+    entry.writeUInt8(0, 2); // Palette
+    entry.writeUInt8(0, 3); // Reserved
+    entry.writeUInt16LE(1, 4); // Color planes
+    entry.writeUInt16LE(32, 6); // Bits per pixel
+    entry.writeUInt32LE(frame.buf.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    offset += frame.buf.length;
+    entries.push(entry);
+  }
 
-  return Buffer.concat([header, entry, pngBuffer]);
+  return Buffer.concat([header, ...entries, ...frames.map((f) => f.buf)]);
 }
 
-const icoBuf = createIcoFromPng256(pngBuf);
+const icoBuf = createMultiResIco(icoFrames);
 for (const target of icoTargets) {
   fs.writeFileSync(target, icoBuf);
 }
 
-console.log('تم توليد وتحديث كافة شعارات وأيقونات سيستمات بنجاح (192/256/512/1024 PNG + ' + icoTargets.length + ' ICO).');
+console.log('تم توليد وتحديث كافة شعارات وأيقونات سيستمات بنجاح (192/256/512/1024 PNG + ' + icoTargets.length + ' Multi-Res ICO).');

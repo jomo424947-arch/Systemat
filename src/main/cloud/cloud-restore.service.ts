@@ -117,11 +117,11 @@ export class CloudRestoreService {
       }
       const safetyCopyPath = `${liveDbPath}.safety_pre_restore_${Date.now()}.bak`;
 
+      closeDatabase();
+
       if (fs.existsSync(liveDbPath)) {
         fs.copyFileSync(liveDbPath, safetyCopyPath);
       }
-
-      closeDatabase();
 
       for (const suffix of ['-wal', '-shm']) {
         const walOrShm = `${liveDbPath}${suffix}`;

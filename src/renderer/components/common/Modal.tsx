@@ -62,6 +62,9 @@ export function Modal({
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className="glass-card animate-scale-in app-modal-dialog"
         style={{
           width,
@@ -109,6 +112,7 @@ export function Modal({
           </div>
           <button
             type="button"
+            aria-label="إغلاق"
             onClick={() => {
               sounds.playClick();
               onClose();

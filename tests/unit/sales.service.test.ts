@@ -57,21 +57,29 @@ describe('SalesService (Point of Sale Engine & FEFO)', () => {
 
     // إضافة دفعتين للمخزون:
     // الدفعة 1: صلاحية أقرب (تنتهي 2026-12-01) بها 3 قطع
+    // استخدام تواريخ صلاحية مستقبلية ديناميكية حتى لا يفشل الاختبار بمرور الزمن
+    const futureDate = (daysAhead: number) => {
+      const d = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+      return d.toISOString().slice(0, 10);
+    };
+    const earlyExpiry = futureDate(90);
+    const lateExpiry = futureDate(270);
+
     const b1 = db
       .prepare(`
         INSERT INTO batches (variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at)
-        VALUES (?, 'BATCH-EARLY', '2026-12-01', 9000, 3, datetime('now'))
+        VALUES (?, 'BATCH-EARLY', ?, 9000, 3, datetime('now'))
       `)
-      .run(variantId);
+      .run(variantId, earlyExpiry);
     batchId1 = Number(b1.lastInsertRowid);
 
-    // الدفعة 2: صلاحية أبعد (تنتهي 2027-06-01) بها 10 قطع
+    // الدفعة 2: صلاحية أبعد بها 10 قطع
     const b2 = db
       .prepare(`
         INSERT INTO batches (variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at)
-        VALUES (?, 'BATCH-LATE', '2027-06-01', 9500, 10, datetime('now'))
+        VALUES (?, 'BATCH-LATE', ?, 9500, 10, datetime('now'))
       `)
-      .run(variantId);
+      .run(variantId, lateExpiry);
     batchId2 = Number(b2.lastInsertRowid);
   });
 

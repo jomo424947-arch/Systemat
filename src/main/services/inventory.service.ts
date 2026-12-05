@@ -257,10 +257,10 @@ export class InventoryService {
   }
 
   /**
-   * تسجيل حركة مخزون معيارية
+   * النسخة المتزامنة من تسجيل حركة المخزون (للاستخدام الآمن داخل db.transaction)
    * ملاحظة: المشغل trg_movement_apply في قاعدة البيانات سيقوم تلقائياً بتحديث qty_remaining في الدفعة
    */
-  public async recordMovement(
+  public recordMovementSync(
     params: {
       batchId: number;
       type: StockMovementType;
@@ -271,7 +271,7 @@ export class InventoryService {
       note?: string | null;
     },
     txDb?: Database.Database
-  ): Promise<number> {
+  ): number {
     const db = txDb ?? this.getDb();
 
     if (params.qty === 0) {
@@ -320,6 +320,24 @@ export class InventoryService {
   }
 
   /**
+   * تسجيل حركة مخزون معيارية
+   */
+  public async recordMovement(
+    params: {
+      batchId: number;
+      type: StockMovementType;
+      qty: number;
+      refType?: string | null;
+      refId?: number | null;
+      userId: number;
+      note?: string | null;
+    },
+    txDb?: Database.Database
+  ): Promise<number> {
+    return this.recordMovementSync(params, txDb);
+  }
+
+  /**
    * تسجيل كمية منتهية الصلاحية وإخراجها من المخزون
    */
   public async markExpired(
@@ -335,7 +353,7 @@ export class InventoryService {
     const db = this.getDb();
     const effectiveUserId = resolveUserId(db, userId);
     db.transaction(() => {
-      this.recordMovement(
+      this.recordMovementSync(
         {
           batchId,
           type: 'expired',
@@ -376,7 +394,7 @@ export class InventoryService {
     const db = this.getDb();
     const effectiveUserId = resolveUserId(db, userId);
     db.transaction(() => {
-      this.recordMovement(
+      this.recordMovementSync(
         {
           batchId,
           type: 'tester',
@@ -689,7 +707,7 @@ export class InventoryService {
         if (diff > 0) {
           // زيادة بالمخزون -> adjust_in
           const batch = this.getOrCreateBatchForVariant(item.variant_id, db);
-          this.recordMovement(
+          this.recordMovementSync(
             {
               batchId: batch.id,
               type: 'adjust_in',
@@ -707,7 +725,7 @@ export class InventoryService {
           const allocations = this.allocateBatchesFEFO(item.variant_id, deductionNeeded, true, db);
 
           for (const alloc of allocations) {
-            this.recordMovement(
+            this.recordMovementSync(
               {
                 batchId: alloc.batchId,
                 type: 'adjust_out',

@@ -23,10 +23,12 @@ import { formatMoney } from '../../../shared/utils/money';
 import { Sale } from '../../../shared/types/sales.types';
 import { sounds } from '../../lib/sounds';
 import { useToast } from '../../components/common/ToastContext';
+import { useSystemat } from '../../lib/SystematContext';
 import { formatDateArabic, formatTimeArabic } from '../../lib/formatters';
 
 export function InvoicesScreen(): React.ReactElement {
   const { success: toastSuccess, error: toastError } = useToast();
+  const { businessConfig } = useSystemat();
   const [sales, setSales] = useState<Sale[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -250,7 +252,9 @@ export function InvoicesScreen(): React.ReactElement {
           >
             <option value="all">جميع أنواع الفواتير</option>
             <option value="sales">مبيعات المتجر</option>
-            <option value="repairs">صيانة وورشة (عربون وتسوية)</option>
+            {businessConfig.features.repairs && (
+              <option value="repairs">صيانة وورشة (عربون وتسوية)</option>
+            )}
           </select>
 
           <select

@@ -236,6 +236,63 @@ export function unlinkActiveTenantDatabase(): Database.Database {
 }
 
 /**
+ * الحذف الفيزيائي الفوري لقاعدة بيانات متجر محظور/محذوف من الجهاز (Remote Ban/Delete Wipe)
+ * يحذف ملف SQLite الخاص بالمتجر مع ملفات WAL/SHM والنسخ المحلية، ويعيد الجهاز لحالة نظيفة تماماً
+ */
+export function purgeTenantDatabasePermanently(tenantId?: string | null): Database.Database {
+  const baseDir = getBaseDataDirectory();
+  const prevDbPath = currentDbPath;
+  closeDatabase();
+
+  const removeSqliteSet = (filePath: string) => {
+    for (const suffix of ['', '-wal', '-shm']) {
+      const p = `${filePath}${suffix}`;
+      if (fs.existsSync(p)) {
+        try {
+          fs.unlinkSync(p);
+        } catch {
+          // ignore if already removed
+        }
+      }
+    }
+  };
+
+  if (tenantId && tenantId.trim()) {
+    removeSqliteSet(getTenantDatabasePath(tenantId.trim()));
+  }
+  if (prevDbPath && prevDbPath !== ':memory:') {
+    removeSqliteSet(prevDbPath);
+  }
+
+  // حذف قاعدة systemat.db الموروثة إن كانت لا تزال موجودة
+  removeSqliteSet(path.join(baseDir, 'systemat.db'));
+
+  // تنظيف النسخ الاحتياطية المحلية لعدم السماح باسترجاع حساب محظور أو محذوف
+  for (const backupDir of [path.join(baseDir, 'stores', 'backups'), path.join(baseDir, 'backups')]) {
+    if (fs.existsSync(backupDir)) {
+      try {
+        fs.rmSync(backupDir, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const uninitPath = path.join(baseDir, 'stores', 'systemat_uninitialized.db');
+  removeSqliteSet(uninitPath);
+
+  writeActiveTenantRegistry({
+    activeTenantId: null,
+    unlinked: true,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const db = getDatabase({ filename: uninitPath });
+  runMigrations(db);
+  return db;
+}
+
+/**
  * تطهير كامل للبيانات التشغيلية داخل اتصال SQLite واحد (يُستخدم عند حقن DB مخصصة بالذاكرة في الاختبارات لتبديل المتجر)
  */
 export function wipeOperationalDataInPlace(db: Database.Database): void {

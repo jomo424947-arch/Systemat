@@ -31,10 +31,15 @@ export function BarcodeInputComponent({ onScan, isLoading = false }: BarcodeInpu
     const handleGlobalClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
       if (
+        target?.closest('.app-modal-backdrop') ||
+        target?.closest('.app-modal-dialog') ||
+        target?.closest('[role="dialog"]') ||
         target?.closest('.modal-container') ||
         target?.closest('.modal-backdrop') ||
         target?.tagName === 'INPUT' ||
         target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.tagName === 'OPTION' ||
         target?.tagName === 'BUTTON' ||
         target?.closest('button')
       ) {

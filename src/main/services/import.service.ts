@@ -37,11 +37,36 @@ export class ImportService {
     return this.db ?? getDatabase();
   }
 
+  private splitCsvLine(line: string, delimiter: string): string[] {
+    const result: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        result.push(current.replace(/^["']|["']$/g, '').trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    result.push(current.replace(/^["']|["']$/g, '').trim());
+    return result;
+  }
+
   /**
    * تحليل نص ملف CSV وتحويله إلى كائنات بيانات مهيأة
    */
   parseCsv(content: string): any[] {
-    const lines = content
+    const cleanContent = content.replace(/^\uFEFF/, '');
+    const lines = cleanContent
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter((l) => l.length > 0);
@@ -49,7 +74,7 @@ export class ImportService {
     if (lines.length < 2) return [];
 
     const delimiter = lines[0].includes(';') ? ';' : lines[0].includes('\t') ? '\t' : ',';
-    const rawHeaders = lines[0].split(delimiter).map((h) => h.replace(/^["']|["']$/g, '').trim());
+    const rawHeaders = this.splitCsvLine(lines[0], delimiter);
 
     // قاموس ربط الأعمدة العربية والإنجليزية
     const headerMap: Record<string, keyof ImportRow> = {
@@ -87,7 +112,7 @@ export class ImportService {
     const records: any[] = [];
 
     for (let i = 1; i < lines.length; i++) {
-      const parts = lines[i].split(delimiter).map((p) => p.replace(/^["']|["']$/g, '').trim());
+      const parts = this.splitCsvLine(lines[i], delimiter);
       if (parts.length === 0 || (parts.length === 1 && !parts[0])) continue;
 
       const rowObj: any = {};
@@ -270,15 +295,17 @@ export class ImportService {
           `).run(variantId, barcodeToSave, isInternal);
 
           // 4. تسجيل الرصيد الافتتاحي في المخزون إن وُجد
+          // عند وجود actorUserId نُدرج الرصيد 0 في batches لأن مشغل trg_movement_apply سيضيف stockQty تلقائياً ومنع مضاعفة الرصيد
           const stockQty = vRow.initial_stock ?? 0;
           const costPrice = vRow.cost_price ?? 0;
+          const initialBatchQty = stockQty > 0 && actorUserId ? 0 : stockQty;
 
           const batchRes = db
             .prepare(`
               INSERT INTO batches (variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at)
               VALUES (?, 'OPENING-STOCK', NULL, ?, ?, datetime('now'))
             `)
-            .run(variantId, costPrice, stockQty);
+            .run(variantId, costPrice, initialBatchQty);
           const batchId = Number(batchRes.lastInsertRowid);
 
           if (stockQty > 0 && actorUserId) {

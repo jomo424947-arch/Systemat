@@ -13,6 +13,7 @@ import type Database from 'better-sqlite3';
 import type { Session } from '@supabase/supabase-js';
 import {
   getDatabase,
+  purgeTenantDatabasePermanently,
   switchToTenantDatabase,
   unlinkActiveTenantDatabase,
   wipeOperationalDataInPlace,
@@ -30,6 +31,8 @@ import { hashPassword, hashPin } from './auth.service';
 import { sessionService as globalSessionService, SessionService } from './session.service';
 import { auditService as globalAuditService, AuditService } from './audit.service';
 import {
+  ActivationCodeAuthInput,
+  ActivationCodeInspectResult,
   AppLanguage,
   AppTheme,
   BUSINESS_TYPE_DEFINITIONS,
@@ -40,11 +43,17 @@ import {
   RegisterStoreInput,
   StoreAuthResult,
   SubscriptionStatus,
+  TenantAccessCheckResult,
   TenantProfile,
+  TenantRevocationReason,
+  TenantRevokedEvent,
 } from '../../shared/types/systemat.types';
+import { normalizeActivationCode } from '../../shared/config/cloud.config';
 import { SafeUser, User } from '../../shared/types/users.types';
 
 const TENANT_PROFILE_KEY = 'tenant_profile_json';
+
+type TenantRevokedListener = (event: TenantRevokedEvent) => void;
 
 export class TenantAuthService {
   private db?: Database.Database;
@@ -52,6 +61,8 @@ export class TenantAuthService {
   private sessionService: SessionService;
   private auditService: AuditService;
   private verifiedGoogleSession: Session | null = null;
+  private revokedListeners = new Set<TenantRevokedListener>();
+  private isWipingRevoked = false;
 
   constructor(
     db?: Database.Database,
@@ -67,6 +78,246 @@ export class TenantAuthService {
 
   private getDb(): Database.Database {
     return this.db ?? getDatabase();
+  }
+
+  onTenantRevoked(listener: TenantRevokedListener): () => void {
+    this.revokedListeners.add(listener);
+    return () => {
+      this.revokedListeners.delete(listener);
+    };
+  }
+
+  private emitTenantRevoked(event: TenantRevokedEvent): void {
+    for (const listener of this.revokedListeners) {
+      try {
+        listener(event);
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
+  /**
+   * التنفيذ الفوري لحذف ومسح قاعدة البيانات المحلية وكل الجلسات عند حظر أو حذف الحساب من السوبر أدمن
+   */
+  async enforceRemoteRevocationAndWipe(
+    reason: TenantRevocationReason,
+    message?: string
+  ): Promise<TenantRevokedEvent> {
+    const local = this.getTenantProfile();
+    const tenantId = local?.id || this.syncEngine.getTenantId();
+    const storeName = local?.store_name || null;
+    const defaultMessages: Record<TenantRevocationReason, string> = {
+      ACCOUNT_SUSPENDED: 'تم حظر وإيقاف هذا الحساب من قبل إدارة سيستمات. تم حذف البيانات المحلية من هذا الجهاز فوراً.',
+      ACCOUNT_BANNED: 'تم حظر حسابك من قبل إدارة سيستمات. تم حذف البيانات المحلية من هذا الجهاز فوراً.',
+      ACCOUNT_DELETED: 'تم حذف هذا الحساب نهائياً من قبل إدارة سيستمات. تم مسح البيانات المحلية من هذا الجهاز.',
+      DEVICE_REVOKED: 'تم إيقاف وحظر هذا الجهاز من قبل إدارة سيستمات. تم مسح بيانات المتجر من هذا الجهاز.',
+    };
+    const event: TenantRevokedEvent = {
+      reason,
+      message: message || defaultMessages[reason],
+      tenantId,
+      storeName,
+      wipedAt: new Date().toISOString(),
+    };
+
+    if (this.isWipingRevoked) {
+      return event;
+    }
+    this.isWipingRevoked = true;
+
+    try {
+      this.syncEngine.stopBackgroundWorker();
+      this.syncEngine.stopRealtimeWatch();
+      this.sessionService.clearSession();
+      this.verifiedGoogleSession = null;
+
+      const client = getSupabaseClient();
+      if (client) {
+        await client.auth.signOut().catch(() => {});
+      }
+
+      try {
+        saveCloudSession(null, this.getDb());
+      } catch {
+        // ignore
+      }
+
+      if (this.db) {
+        wipeOperationalDataInPlace(this.db);
+      } else {
+        purgeTenantDatabasePermanently(tenantId);
+      }
+
+      this.emitTenantRevoked(event);
+      return event;
+    } finally {
+      this.isWipingRevoked = false;
+    }
+  }
+
+  private isNetworkFailure(err: unknown): boolean {
+    const msg = String((err as any)?.message || err || '').toLowerCase();
+    return (
+      msg.includes('fetch failed') ||
+      msg.includes('failed to fetch') ||
+      msg.includes('network') ||
+      msg.includes('enotfound') ||
+      msg.includes('etimedout') ||
+      msg.includes('econnrefused') ||
+      msg.includes('econnreset') ||
+      msg.includes('eai_again') ||
+      msg.includes('socket') ||
+      msg.includes('timeout') ||
+      msg.includes('offline')
+    );
+  }
+
+  /**
+   * فحص فوري لحالة الحظر أو الحذف عند التقاط الإنترنت (يعمل حتى لو انتهى التوكن أو لم تُطبّق دالة RPC الجديدة بعد)
+   */
+  async verifyTenantAccessOnline(): Promise<TenantAccessCheckResult> {
+    const local = this.getTenantProfile();
+    if (!local || !local.is_cloud_linked) {
+      return { allowed: true, offline: true };
+    }
+
+    const config = getCloudConfig();
+    const client = getSupabaseClient();
+    if (!config.isConfigured || !client) {
+      return { allowed: true, offline: true };
+    }
+
+    const db = this.getDb();
+    const machineId = cloudLicenseService.getMachineId();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(local.id);
+
+    // 1. الطبقة الأولى (الأسرع والأقوى): استدعاء systemat_check_tenant_access (تعمل حتى لو انتهت الجلسة أثناء الأوفلاين)
+    if (isUuid) {
+      try {
+        const { data: checkData, error: checkErr } = await client.rpc('systemat_check_tenant_access', {
+          p_tenant_id: local.id,
+          p_machine_id: machineId,
+        });
+
+        if (checkErr) {
+          if (this.isNetworkFailure(checkErr)) {
+            return { allowed: true, offline: true };
+          }
+          // إذا لم تكن الدالة مثبتة بعد في Supabase ننتقل للطبقة الثانية تلقائياً
+        } else if (checkData && typeof checkData === 'object') {
+          if (checkData.action === 'wipe' || checkData.allowed === false) {
+            const reason: TenantRevocationReason =
+              checkData.reason === 'ACCOUNT_BANNED' ||
+              checkData.reason === 'ACCOUNT_DELETED' ||
+              checkData.reason === 'DEVICE_REVOKED'
+                ? checkData.reason
+                : 'ACCOUNT_SUSPENDED';
+            const ev = await this.enforceRemoteRevocationAndWipe(reason, checkData.message);
+            return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+          }
+          if (checkData.allowed === true) {
+            const updated: TenantProfile = {
+              ...local,
+              subscription_status: (checkData.subscription_status as SubscriptionStatus) || local.subscription_status,
+              plan_name: checkData.plan_name || local.plan_name,
+              subscription_ends_at: checkData.subscription_ends_at ?? local.subscription_ends_at,
+              trial_ends_at: checkData.trial_ends_at ?? local.trial_ends_at,
+              enabled_modules: Array.isArray(checkData.enabled_modules)
+                ? checkData.enabled_modules
+                : local.enabled_modules,
+              max_devices: Number(checkData.max_devices || local.max_devices || 2),
+            };
+            this.persistTenantProfile(db, updated);
+            return { allowed: true, offline: false };
+          }
+        }
+      } catch (err) {
+        if (this.isNetworkFailure(err)) {
+          return { allowed: true, offline: true };
+        }
+      }
+    }
+
+    // 2. الطبقة الثانية (تعمل دائماً على السكيما الحالية فوراً حتى قبل تطبيق الترحيل الجديد)
+    try {
+      const sessionInfo = await ensureCloudSession(db);
+      if (sessionInfo.revoked) {
+        const ev = await this.enforceRemoteRevocationAndWipe(
+          sessionInfo.revokedReason || 'ACCOUNT_BANNED',
+          sessionInfo.revokedMessage
+        );
+        return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+      }
+
+      if (!sessionInfo.client || !sessionInfo.authenticated) {
+        return { allowed: true, offline: true };
+      }
+
+      // التحقق المباشر من حساب Auth على الخادم (يكتشف الحظر أو الحذف الفوري حتى قبل انتهاء JWT)
+      const userCheck = await sessionInfo.client.auth.getUser();
+      if (userCheck.error) {
+        if (this.isNetworkFailure(userCheck.error)) {
+          return { allowed: true, offline: true };
+        }
+        const errMsg = (userCheck.error.message || '').toLowerCase();
+        if (errMsg.includes('banned') || errMsg.includes('user_banned')) {
+          const ev = await this.enforceRemoteRevocationAndWipe('ACCOUNT_BANNED');
+          return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+        }
+        if (
+          errMsg.includes('user from sub claim') ||
+          errMsg.includes('user_not_found') ||
+          errMsg.includes('does not exist')
+        ) {
+          const ev = await this.enforceRemoteRevocationAndWipe('ACCOUNT_DELETED');
+          return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+        }
+      }
+
+      // التحقق المباشر من حالة المتجر والجهاز في جدول tenants و tenant_devices
+      if (isUuid) {
+        const { data: tenantRow, error: tErr } = await sessionInfo.client
+          .from('tenants')
+          .select('id, subscription_status, deleted_at, plan_name, enabled_modules, subscription_ends_at, trial_ends_at, max_devices')
+          .eq('id', local.id)
+          .maybeSingle();
+
+        if (tErr) {
+          if (this.isNetworkFailure(tErr)) {
+            return { allowed: true, offline: true };
+          }
+        } else {
+          if (!tenantRow || tenantRow.deleted_at) {
+            const ev = await this.enforceRemoteRevocationAndWipe('ACCOUNT_DELETED');
+            return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+          }
+          if (tenantRow.subscription_status === 'suspended') {
+            const ev = await this.enforceRemoteRevocationAndWipe('ACCOUNT_SUSPENDED');
+            return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+          }
+        }
+
+        const { data: devRow, error: dErr } = await sessionInfo.client
+          .from('tenant_devices')
+          .select('is_active')
+          .eq('tenant_id', local.id)
+          .eq('machine_id', machineId)
+          .maybeSingle();
+
+        if (!dErr && devRow && devRow.is_active === false) {
+          const ev = await this.enforceRemoteRevocationAndWipe('DEVICE_REVOKED');
+          return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+        }
+      }
+
+      return { allowed: true, offline: false };
+    } catch (err) {
+      if (this.isNetworkFailure(err)) {
+        return { allowed: true, offline: true };
+      }
+      return { allowed: true, offline: true };
+    }
   }
 
   /**
@@ -1063,6 +1314,296 @@ export class TenantAuthService {
     }
   }
 
+  /**
+   * 2.ج فحص صلاحية كود التفعيل أو كود الاشتراك مسبقاً قبل إتمام الإنشاء أو الاسترجاع
+   */
+  async inspectActivationCode(rawCode: string): Promise<ActivationCodeInspectResult> {
+    const code = normalizeActivationCode(rawCode);
+    if (code.length < 6) {
+      return { success: false, valid: false, error: 'اكتب كود التفعيل بشكل صحيح (مثال: SYS-2026-XXXX-XXXX).' };
+    }
+
+    const config = getCloudConfig();
+    if (!config.isConfigured) {
+      return { success: false, valid: false, error: 'الخدمات السحابية غير مهيأة في هذا التثبيت.' };
+    }
+
+    // 1. المحاولة عبر خادم API الموحّد إن توفر APP_PUBLIC_URL
+    if (config.appPublicUrl) {
+      try {
+        const res = await fetch(`${config.appPublicUrl}/api/auth/activate-code`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'inspect', code }),
+        });
+        const json = (await res.json().catch(() => null)) as ActivationCodeInspectResult | null;
+        if (json && typeof json === 'object' && ('valid' in json || 'error' in json)) {
+          return json;
+        }
+      } catch {
+        // fallback to Supabase RPC
+      }
+    }
+
+    // 2. المحاولة المباشرة عبر دالة Supabase RPC الآمنة
+    const client = getSupabaseClient();
+    if (!client) {
+      return { success: false, valid: false, error: 'تعذر الاتصال بالسحابة حالياً. تأكد من الإنترنت.' };
+    }
+
+    try {
+      const { data, error } = await client.rpc('systemat_inspect_activation_code', { p_code: code });
+      if (!error && data && typeof data === 'object') {
+        if (data.valid) {
+          return {
+            success: true,
+            valid: true,
+            mode: data.mode,
+            code: data.code || code,
+            business_type: data.business_type ?? null,
+            plan_name: data.plan_name,
+            duration_days: data.duration_days,
+            max_devices: data.max_devices,
+            store_name: data.store_name,
+            subscription_status: data.subscription_status,
+          };
+        }
+        return {
+          success: false,
+          valid: false,
+          error: data.message || 'كود التفعيل غير صالح أو غير مسجل.',
+        };
+      }
+
+      // 3. Fallback عبر verify-license Edge Function للمتاجر القائمة
+      const verifyUrl = `${config.supabaseUrl.replace(/\/+$/, '')}/functions/v1/verify-license`;
+      const edgeRes = await fetch(verifyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: config.supabaseAnonKey,
+          Authorization: `Bearer ${config.supabaseAnonKey}`,
+        },
+        body: JSON.stringify({
+          license_id: code,
+          machine_id: cloudLicenseService.getMachineId(),
+        }),
+      });
+      const edgeJson = (await edgeRes.json().catch(() => null)) as any;
+      if (edgeRes.ok && edgeJson?.valid) {
+        return {
+          success: true,
+          valid: true,
+          mode: 'existing_tenant',
+          code: edgeJson.license_key || code,
+          store_name: edgeJson.customer_name,
+          business_type: edgeJson.business_type || 'mobile_shop',
+          subscription_status: edgeJson.subscription_status || 'active',
+        };
+      }
+
+      return {
+        success: false,
+        valid: false,
+        error: edgeJson?.message || 'كود التفعيل غير مسجل أو غير صحيح.',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        valid: false,
+        error: `تعذر التحقق من كود التفعيل (تأكد من الاتصال بالإنترنت): ${err?.message || err}`,
+      };
+    }
+  }
+
+  /**
+   * 2.د التسجيل أو الدخول بكود التفعيل الحقيقي مع عزل قاعدة البيانات وتفعيل المزامنة السحابية
+   */
+  async activateWithCode(input: ActivationCodeAuthInput): Promise<StoreAuthResult> {
+    const code = normalizeActivationCode(input.code);
+    const pin = (input.pin || '').trim();
+    const storeName = (input.storeName || '').trim();
+    const ownerName = (input.ownerName || '').trim();
+    const businessType: BusinessType =
+      input.businessType === 'vet_pharmacy' || input.businessType === 'general_retail'
+        ? input.businessType
+        : 'mobile_shop';
+    const language: AppLanguage = input.language === 'en' ? 'en' : 'ar';
+    const theme: AppTheme = input.theme === 'dark' ? 'dark' : 'light';
+    const currency = (input.currency || 'ج.م').trim() || 'ج.م';
+
+    if (code.length < 6) {
+      return { success: false, error: 'يرجى إدخال كود تفعيل صحيح.' };
+    }
+    if (!/^\d{4}$/.test(pin)) {
+      return { success: false, error: 'كود الدخول السريع (PIN) لازم يكون 4 أرقام بالظبط.' };
+    }
+
+    const config = getCloudConfig();
+    if (!config.isConfigured) {
+      return { success: false, error: 'الخدمات السحابية غير مهيأة في هذا التثبيت.' };
+    }
+
+    const machineId = cloudLicenseService.getMachineId();
+    const deviceName = os.hostname() || 'Systemat-PC';
+    const platform = `${os.platform()}-${os.arch()}`;
+    const client = getSupabaseClient();
+
+    try {
+      let apiResult: any = null;
+      if (config.appPublicUrl) {
+        const res = await fetch(`${config.appPublicUrl}/api/auth/activate-code`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'activate',
+            code,
+            storeName,
+            ownerName,
+            storePhone: input.storePhone?.trim() || undefined,
+            storeAddress: input.storeAddress?.trim() || undefined,
+            businessType,
+            currency,
+            language,
+            theme,
+            machineId,
+            deviceName,
+            platform,
+          }),
+        });
+        apiResult = await res.json().catch(() => null);
+        if (!res.ok || !apiResult?.success) {
+          return {
+            success: false,
+            error: apiResult?.error || 'تعذر تفعيل الكود. تأكد من صحة الكود وحاول مجدداً.',
+          };
+        }
+      } else {
+        // Fallback عند التشغيل المحلي بدون سيرفر API: التحقق عبر Edge Function verify-license
+        const verifyUrl = `${config.supabaseUrl.replace(/\/+$/, '')}/functions/v1/verify-license`;
+        const edgeRes = await fetch(verifyUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: config.supabaseAnonKey,
+            Authorization: `Bearer ${config.supabaseAnonKey}`,
+          },
+          body: JSON.stringify({ license_id: code, machine_id: machineId }),
+        });
+        const edgeJson = (await edgeRes.json().catch(() => null)) as any;
+        if (!edgeRes.ok || !edgeJson?.valid) {
+          return {
+            success: false,
+            error:
+              edgeJson?.message ||
+              'كود التفعيل يتطلب ربط رابط السيرفر (APP_PUBLIC_URL) أو التأكد من صحة كود الاشتراك.',
+          };
+        }
+        apiResult = {
+          success: true,
+          mode: 'existing_tenant',
+          restoredExisting: true,
+          tenant: {
+            id: edgeJson.tenant_id || edgeJson.license_id,
+            store_name: edgeJson.customer_name || storeName || 'Systemat Store',
+            owner_name: ownerName || edgeJson.customer_name || 'مدير المتجر',
+            owner_email: edgeJson.customer_email || '',
+            business_type: edgeJson.business_type || businessType,
+            language,
+            theme,
+            currency,
+            subscription_status: edgeJson.subscription_status || 'active',
+            plan_name: 'pro',
+            subscription_ends_at: edgeJson.updates_until || null,
+            license_key: edgeJson.license_key || code,
+            enabled_modules: edgeJson.features || BUSINESS_TYPE_DEFINITIONS[businessType].defaultModules,
+            max_devices: 2,
+          },
+          session: null,
+        };
+      }
+
+      const rawTenant = apiResult.tenant;
+      const tenantProfile = this.mapCloudTenantToProfile(rawTenant, machineId);
+      tenantProfile.currency = currency;
+      if (input.storeLogo) tenantProfile.store_logo = input.storeLogo;
+
+      const db = this.activateIsolatedTenantDb(tenantProfile.id);
+
+      // تفعيل الجلسة السحابية المُصدرة من الخادم لتمكين المزامنة الفورية المحمية بـ RLS
+      if (apiResult.session?.access_token && apiResult.session?.refresh_token) {
+        saveCloudSession(apiResult.session, db);
+        if (client) {
+          await client.auth
+            .setSession({
+              access_token: apiResult.session.access_token,
+              refresh_token: apiResult.session.refresh_token,
+            })
+            .catch(() => {});
+        }
+      }
+
+      if (apiResult.mode === 'existing_tenant' || apiResult.restoredExisting) {
+        const res = await this.finalizeRestoredTenant(db, rawTenant, machineId, {
+          email: tenantProfile.owner_email || `owner@${tenantProfile.id.slice(0, 8)}.systemat`,
+          pin,
+        });
+        return { ...res, restoredExisting: true };
+      }
+
+      const derivedUsername =
+        (ownerName || 'owner')
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '')
+          .slice(0, 20) || 'owner';
+
+      let safeUser!: SafeUser;
+      const initTx = db.transaction(() => {
+        this.syncEngine.setSyncState('is_hydrating', '1', db);
+        try {
+          this.persistTenantProfile(db, tenantProfile);
+          this.seedBusinessDefaults(db, tenantProfile.business_type, tenantProfile.store_name);
+          safeUser = this.upsertLocalOwner(db, {
+            username: derivedUsername,
+            displayName: ownerName || tenantProfile.owner_name,
+            password: crypto.randomBytes(24).toString('hex'),
+            pin,
+          });
+        } finally {
+          this.syncEngine.setSyncState('is_hydrating', '0', db);
+        }
+      });
+      initTx();
+
+      this.auditService.log({
+        userId: safeUser.id,
+        action: 'TENANT_REGISTERED',
+        entityType: 'users',
+        entityId: safeUser.id,
+        details: {
+          tenantId: tenantProfile.id,
+          storeName: tenantProfile.store_name,
+          businessType: tenantProfile.business_type,
+          authProvider: 'activation_code',
+        },
+      });
+
+      this.syncEngine.enqueueFullLocalSnapshot();
+      this.syncEngine.syncNow().catch(() => {});
+
+      return {
+        success: true,
+        tenant: tenantProfile,
+        user: safeUser,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: `تعذر إتمام التفعيل بالكود (تأكد من الاتصال بالإنترنت): ${err?.message || err}`,
+      };
+    }
+  }
+
   private async finalizeRestoredTenant(
     db: Database.Database,
     rawTenant: Record<string, any>,
@@ -1181,13 +1722,26 @@ export class TenantAuthService {
 
   /**
    * 4. تحديث حالة الاشتراك والوحدات بالخلفية من Supabase دون دهس تعديلات الهوية المحلية
+   *    مع تنفيذ المسح الفوري إذا تبيّن حظر أو حذف الحساب
    */
   async refreshTenantProfileOnline(): Promise<TenantProfile | null> {
     const local = this.getTenantProfile();
     if (!local || !local.is_cloud_linked) return local;
 
+    const access = await this.verifyTenantAccessOnline();
+    if (!access.allowed) {
+      return null;
+    }
+
     const db = this.getDb();
     const sessionInfo = await ensureCloudSession(db);
+    if (sessionInfo.revoked) {
+      await this.enforceRemoteRevocationAndWipe(
+        sessionInfo.revokedReason || 'ACCOUNT_BANNED',
+        sessionInfo.revokedMessage
+      );
+      return null;
+    }
     if (!sessionInfo.client || !sessionInfo.authenticated) {
       return local;
     }
@@ -1203,6 +1757,19 @@ export class TenantAuthService {
         p_platform: `${os.platform()}-${os.arch()}`,
         p_app_version: '3.0.0',
       });
+
+      if (data?.error === 'TENANT_SUSPENDED' || data?.tenant?.subscription_status === 'suspended') {
+        await this.enforceRemoteRevocationAndWipe('ACCOUNT_SUSPENDED', data?.message);
+        return null;
+      }
+      if (data?.error === 'TENANT_NOT_FOUND') {
+        await this.enforceRemoteRevocationAndWipe('ACCOUNT_DELETED', data?.message);
+        return null;
+      }
+      if (data?.error === 'DEVICE_REVOKED') {
+        await this.enforceRemoteRevocationAndWipe('DEVICE_REVOKED', data?.message);
+        return null;
+      }
 
       if (error || !data || data.error || !data.tenant) {
         return local;

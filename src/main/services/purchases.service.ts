@@ -382,10 +382,15 @@ export class PurchasesService {
         unitCost: number;
       }> = [];
 
+      const seenPurchaseItemIds = new Set<number>();
       for (const item of params.items) {
         if (item.qty <= 0) {
           throw new Error('كمية المرتجع يجب أن تكون أكبر من الصفر');
         }
+        if (seenPurchaseItemIds.has(item.purchaseItemId)) {
+          throw new Error(`تم تكرار بند الشراء رقم ${item.purchaseItemId} أكثر من مرة في نفس طلب المرتجع`);
+        }
+        seenPurchaseItemIds.add(item.purchaseItemId);
 
         const originalItem = db
           .prepare('SELECT * FROM purchase_items WHERE id = ? AND purchase_id = ?')

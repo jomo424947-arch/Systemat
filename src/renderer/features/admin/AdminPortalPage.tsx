@@ -40,6 +40,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AdminActivationCodeRecord,
   AdminOverviewPayload,
   AdminTenantRecord,
   LocalMachineOverview,
@@ -52,6 +53,7 @@ import { useToast } from '../../components/common/ToastContext';
 import { sounds } from '../../lib/sounds';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
+import { Modal } from '../../components/common/Modal';
 import systematLogo from '../../assets/systemat-logo.jpg';
 import { superAdminApi } from './adminApi';
 import { AdminLoginGate } from './AdminLoginGate';
@@ -66,6 +68,7 @@ import './admin.css';
 type AdminSection =
   | 'overview'
   | 'tenants'
+  | 'codes'
   | 'devices'
   | 'backups'
   | 'auth'
@@ -109,6 +112,17 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
   // Auth Users & Super-Admins
   const [authUsers, setAuthUsers] = useState<SupabaseAuthUserSummary[]>([]);
   const [loadingAuthUsers, setLoadingAuthUsers] = useState(false);
+
+  // Activation Codes Management
+  const [activationCodes, setActivationCodes] = useState<AdminActivationCodeRecord[]>([]);
+  const [loadingCodes, setLoadingCodes] = useState(false);
+  const [creatingCodes, setCreatingCodes] = useState(false);
+  const [codeCount, setCodeCount] = useState('1');
+  const [codeBusinessType, setCodeBusinessType] = useState<string>('any');
+  const [codeDurationDays, setCodeDurationDays] = useState('365');
+  const [codeMaxDevices, setCodeMaxDevices] = useState('2');
+  const [codePlanName, setCodePlanName] = useState('pro');
+  const [codeNote, setCodeNote] = useState('');
   const [authSearch, setAuthSearch] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminRole, setNewAdminRole] = useState<'super_admin' | 'support'>('super_admin');
@@ -137,6 +151,18 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
   const [localSettingKey, setLocalSettingKey] = useState('');
   const [localSettingVal, setLocalSettingVal] = useState('');
   const [localMaintenanceMsg, setLocalMaintenanceMsg] = useState<string | null>(null);
+
+  // Electron-safe Secret Input Modal (بديل آمن لـ window.prompt غير المدعوم في Electron)
+  const [secretPrompt, setSecretPrompt] = useState<{
+    title: string;
+    label: string;
+    placeholder: string;
+    minLength: number;
+    pinOnly?: boolean;
+    onSubmit: (value: string) => Promise<void>;
+  } | null>(null);
+  const [secretPromptValue, setSecretPromptValue] = useState('');
+  const [secretPromptSaving, setSecretPromptSaving] = useState(false);
 
   // 1. Check active session on mount
   useEffect(() => {
@@ -212,6 +238,62 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
     }
   }, [toastError]);
 
+  const fetchActivationCodes = useCallback(async () => {
+    setLoadingCodes(true);
+    try {
+      const res = await superAdminApi.listActivationCodes();
+      if (res.success && Array.isArray(res.data)) {
+        setActivationCodes(res.data);
+      } else if (res.error) {
+        toastError(res.error);
+      }
+    } catch (err: any) {
+      toastError(err?.message || 'Error');
+    } finally {
+      setLoadingCodes(false);
+    }
+  }, [toastError]);
+
+  const handleCreateActivationCodes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingCodes(true);
+    try {
+      const res = await superAdminApi.createActivationCodes({
+        count: Math.min(25, Math.max(1, Number(codeCount) || 1)),
+        business_type: codeBusinessType === 'any' ? null : (codeBusinessType as BusinessType),
+        plan_name: codePlanName.trim() || 'pro',
+        duration_days: Math.max(1, Number(codeDurationDays) || 365),
+        max_devices: Math.max(1, Number(codeMaxDevices) || 2),
+        note: codeNote.trim() || undefined,
+      });
+      if (!res.success || !res.data) throw new Error(res.error || 'Failed');
+      sounds.playSaleSuccess();
+      toastSuccess(
+        bi(`تم توليد ${res.data.length} كود تفعيل بنجاح`, `Generated ${res.data.length} activation code(s)`)
+      );
+      setCodeNote('');
+      await fetchActivationCodes();
+    } catch (err: any) {
+      toastError(err?.message || 'Error');
+    } finally {
+      setCreatingCodes(false);
+    }
+  };
+
+  const handleRevokeActivationCode = async (id: string, codeStr: string) => {
+    if (!window.confirm(bi(`هل تريد إلغاء كود التفعيل ${codeStr}؟`, `Revoke activation code ${codeStr}?`))) {
+      return;
+    }
+    try {
+      const res = await superAdminApi.revokeActivationCode(id);
+      if (!res.success) throw new Error(res.error || 'Failed');
+      toastSuccess(bi('تم إلغاء كود التفعيل', 'Activation code revoked'));
+      await fetchActivationCodes();
+    } catch (err: any) {
+      toastError(err?.message || 'Error');
+    }
+  };
+
   const fetchLocalOverview = useCallback(async () => {
     if (!superAdminApi.isDesktopMode()) return;
     setLoadingLocal(true);
@@ -231,6 +313,12 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
     if (session?.authenticated) {
       fetchOverview();
       if (superAdminApi.isDesktopMode()) fetchLocalOverview();
+
+      // تحديث تلقائي لحظي لبيانات لوحة السوبر أدمن كل 25 ثانية
+      const iv = setInterval(() => {
+        fetchOverview();
+      }, 25000);
+      return () => clearInterval(iv);
     }
   }, [session, fetchOverview, fetchLocalOverview]);
 
@@ -238,10 +326,21 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
     if (session?.authenticated && activeSection === 'auth' && authUsers.length === 0) {
       fetchAuthUsers();
     }
+    if (session?.authenticated && activeSection === 'codes' && activationCodes.length === 0) {
+      fetchActivationCodes();
+    }
     if (session?.authenticated && activeSection === 'local') {
       fetchLocalOverview();
     }
-  }, [session, activeSection, authUsers.length, fetchAuthUsers, fetchLocalOverview]);
+  }, [
+    session,
+    activeSection,
+    authUsers.length,
+    activationCodes.length,
+    fetchAuthUsers,
+    fetchActivationCodes,
+    fetchLocalOverview,
+  ]);
 
   // Derived data & maps
   const tenants = overview?.tenants || [];
@@ -380,7 +479,14 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
       const res = await superAdminApi.updateTenant(t.id, patch);
       if (!res.success) throw new Error(res.error || 'Failed');
       sounds.playSaleSuccess();
-      toastSuccess(bi('تم تحديث حالة المتجر', 'Store status updated'));
+      toastSuccess(
+        nextStatus === 'suspended'
+          ? bi(
+              'تم حظر الحساب وإيقاف أجهزته — سيُحذف تلقائياً من جهاز العميل فور اتصاله بالإنترنت',
+              'Account banned & devices revoked — local data will wipe immediately when online'
+            )
+          : bi('تم تفعيل الحساب وفك الحظر بنجاح', 'Account activated & unbanned')
+      );
       await fetchOverview();
     } catch (err: any) {
       toastError(err?.message || 'Error');
@@ -593,6 +699,7 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
   }> = [
     { id: 'overview', labelAr: 'نظرة عامة وتحليلات', labelEn: 'Overview & Health', icon: LayoutDashboard },
     { id: 'tenants', labelAr: 'المتاجر والاشتراكات', labelEn: 'Stores & Plans', icon: Store, badge: tenants.length, badgeWarn: stats.pending > 0 },
+    { id: 'codes', labelAr: 'أكواد التفعيل', labelEn: 'Activation Codes', icon: KeyRound, badge: activationCodes.filter((c) => c.status === 'unused').length || undefined },
     { id: 'devices', labelAr: 'الأجهزة والترخيص', labelEn: 'Bound Devices', icon: Laptop, badge: stats.activeDevices },
     { id: 'backups', labelAr: 'النسخ السحابية', labelEn: 'Cloud Backups', icon: Archive, badge: backups.length },
     { id: 'auth', labelAr: 'الحسابات والمسؤولون', labelEn: 'Auth & Super-Admins', icon: Users, badge: adminUsers.length },
@@ -1494,12 +1601,19 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
                                     type="button"
                                     size="sm"
                                     variant="secondary"
-                                    onClick={async () => {
-                                      const np = window.prompt(bi(`أدخل كلمة مرور جديدة للحساب ${u.email}:`, `Enter new password for ${u.email}:`));
-                                      if (!np || np.trim().length < 6) return;
-                                      const r = await superAdminApi.resetAuthPassword(u.id, np.trim());
-                                      if (r.success) toastSuccess(bi('تم تحديث كلمة المرور', 'Password reset'));
-                                      else toastError(r.error || 'Failed');
+                                    onClick={() => {
+                                      setSecretPromptValue('');
+                                      setSecretPrompt({
+                                        title: bi('إعادة تعيين كلمة مرور السحابة', 'Reset Cloud Password'),
+                                        label: bi(`كلمة مرور جديدة للحساب ${u.email} (6 أحرف على الأقل)`, `New password for ${u.email} (min 6 chars)`),
+                                        placeholder: bi('أدخل كلمة المرور الجديدة…', 'Enter new password…'),
+                                        minLength: 6,
+                                        onSubmit: async (val) => {
+                                          const r = await superAdminApi.resetAuthPassword(u.id, val);
+                                          if (r.success) toastSuccess(bi('تم تحديث كلمة المرور', 'Password reset'));
+                                          else toastError(r.error || 'Failed');
+                                        },
+                                      });
                                     }}
                                   >
                                     <KeyRound size={13} />
@@ -1938,11 +2052,19 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
                                       type="button"
                                       size="sm"
                                       variant="secondary"
-                                      onClick={async () => {
-                                        const np = window.prompt(bi(`كلمة مرور جديدة للمستخدم ${lu.username}:`, `New password for ${lu.username}:`));
-                                        if (!np || np.trim().length < 4) return;
-                                        const r = await superAdminApi.updateLocalUser({ userId: lu.id, password: np.trim() });
-                                        if (r.success) toastSuccess(bi('تم تغيير كلمة المرور المحلية', 'Local password updated'));
+                                      onClick={() => {
+                                        setSecretPromptValue('');
+                                        setSecretPrompt({
+                                          title: bi('تغيير كلمة المرور المحلية', 'Update Local Password'),
+                                          label: bi(`كلمة مرور جديدة للمستخدم ${lu.username} (4 أحرف على الأقل)`, `New password for ${lu.username} (min 4 chars)`),
+                                          placeholder: bi('أدخل كلمة المرور الجديدة…', 'Enter new password…'),
+                                          minLength: 4,
+                                          onSubmit: async (val) => {
+                                            const r = await superAdminApi.updateLocalUser({ userId: lu.id, password: val });
+                                            if (r.success) toastSuccess(bi('تم تغيير كلمة المرور المحلية', 'Local password updated'));
+                                            else toastError(r.error || 'Failed');
+                                          },
+                                        });
                                       }}
                                     >
                                       <KeyRound size={13} />
@@ -1952,11 +2074,20 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
                                       type="button"
                                       size="sm"
                                       variant="secondary"
-                                      onClick={async () => {
-                                        const np = window.prompt(bi(`رمز PIN جديد (4 أرقام) للمستخدم ${lu.username}:`, `New 4-digit PIN for ${lu.username}:`));
-                                        if (!np || !/^\d{4}$/.test(np.trim())) return;
-                                        const r = await superAdminApi.updateLocalUser({ userId: lu.id, pin: np.trim() });
-                                        if (r.success) toastSuccess(bi('تم تحديث رمز PIN', 'Local PIN updated'));
+                                      onClick={() => {
+                                        setSecretPromptValue('');
+                                        setSecretPrompt({
+                                          title: bi('تحديث رمز PIN المحلي', 'Update Local PIN'),
+                                          label: bi(`رمز PIN جديد (4 أرقام) للمستخدم ${lu.username}`, `New 4-digit PIN for ${lu.username}`),
+                                          placeholder: '0000',
+                                          minLength: 4,
+                                          pinOnly: true,
+                                          onSubmit: async (val) => {
+                                            const r = await superAdminApi.updateLocalUser({ userId: lu.id, pin: val });
+                                            if (r.success) toastSuccess(bi('تم تحديث رمز PIN', 'Local PIN updated'));
+                                            else toastError(r.error || 'Failed');
+                                          },
+                                        });
                                       }}
                                     >
                                       PIN
@@ -2049,6 +2180,212 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
               </div>
             )
           )}
+
+          {/* ============================================================== */}
+          {/* TAB: ACTIVATION CODES MANAGEMENT                               */}
+          {/* ============================================================== */}
+          {activeSection === 'codes' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              <section className="sa-panel">
+                <div className="sa-panel-head">
+                  <div>
+                    <h3>{bi('توليد أكواد تفعيل جديدة', 'Generate Activation Codes')}</h3>
+                    <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      {bi(
+                        'أصدر أكواد تفعيل صالحة لتسجيل المتاجر الجديدة مباشرة من شاشة الدخول بدون بريد إلكتروني.',
+                        'Issue activation codes that let new stores register & activate instantly from the sign-in screen.'
+                      )}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    isLoading={loadingCodes}
+                    onClick={fetchActivationCodes}
+                  >
+                    <RefreshCw size={14} />
+                    <span>{bi('تحديث الأكواد', 'Refresh')}</span>
+                  </Button>
+                </div>
+
+                <form
+                  onSubmit={handleCreateActivationCodes}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                    gap: 12,
+                    alignItems: 'end',
+                    marginTop: 14,
+                  }}
+                >
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                      {bi('نوع النشاط', 'Business System')}
+                    </label>
+                    <select
+                      className="input-field"
+                      value={codeBusinessType}
+                      onChange={(e) => setCodeBusinessType(e.target.value)}
+                      style={{ width: '100%' }}
+                    >
+                      <option value="any">{bi('مفتوح (يختار العميل)', 'Any (Customer chooses)')}</option>
+                      <option value="mobile_shop">Mobix — {bi('موبايلات وصيانة', 'Mobile & Repair')}</option>
+                      <option value="vet_pharmacy">Vetra — {bi('صيدلية بيطرية', 'Vet Pharmacy')}</option>
+                      <option value="general_retail">Systemat Retail — {bi('تجزئة ومحلات', 'General Retail')}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+                      {bi('مدة الاشتراك (أيام)', 'Duration (Days)')}
+                    </label>
+                    <select
+                      className="input-field"
+                      value={codeDurationDays}
+                      onChange={(e) => setCodeDurationDays(e.target.value)}
+                      style={{ width: '100%' }}
+                    >
+                      <option value="30">{bi('30 يوم (شهري)', '30 days (Monthly)')}</option>
+                      <option value="90">{bi('90 يوم (ربع سنوي)', '90 days (Quarterly)')}</option>
+                      <option value="180">{bi('180 يوم (نصف سنوي)', '180 days (6 Months)')}</option>
+                      <option value="365">{bi('365 يوم (سنوي)', '365 days (Annual)')}</option>
+                      <option value="3650">{bi('10 سنوات (دائم)', '10 Years (Lifetime)')}</option>
+                    </select>
+                  </div>
+
+                  <Input
+                    label={bi('الباقة', 'Plan')}
+                    value={codePlanName}
+                    onChange={(e) => setCodePlanName(e.target.value)}
+                    placeholder="pro"
+                  />
+                  <Input
+                    label={bi('حد الأجهزة', 'Max Devices')}
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={codeMaxDevices}
+                    onChange={(e) => setCodeMaxDevices(e.target.value)}
+                  />
+                  <Input
+                    label={bi('عدد الأكواد', 'Count')}
+                    type="number"
+                    min={1}
+                    max={25}
+                    value={codeCount}
+                    onChange={(e) => setCodeCount(e.target.value)}
+                  />
+                  <Input
+                    label={bi('ملاحظة (اختياري)', 'Note (Optional)')}
+                    value={codeNote}
+                    onChange={(e) => setCodeNote(e.target.value)}
+                    placeholder={bi('اسم الموزع أو العميل', 'Reseller or customer')}
+                  />
+
+                  <Button type="submit" variant="primary" isLoading={creatingCodes}>
+                    <Plus size={15} />
+                    <span>{bi('توليد الأكواد', 'Generate Codes')}</span>
+                  </Button>
+                </form>
+              </section>
+
+              <section className="sa-panel">
+                <div className="sa-panel-head">
+                  <h3>
+                    {bi('سجل أكواد التفعيل', 'Activation Codes Ledger')} ({activationCodes.length})
+                  </h3>
+                </div>
+                <div className="sa-table-wrap">
+                  <table className="sa-table">
+                    <thead>
+                      <tr>
+                        <th>{bi('كود التفعيل', 'Code')}</th>
+                        <th>{bi('النشاط', 'System')}</th>
+                        <th>{bi('الباقة / المدة', 'Plan / Duration')}</th>
+                        <th>{bi('الأجهزة', 'Devices')}</th>
+                        <th>{bi('الحالة', 'Status')}</th>
+                        <th>{bi('ملاحظة / متجر', 'Note / Store')}</th>
+                        <th>{bi('إجراءات', 'Actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activationCodes.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                            {loadingCodes
+                              ? bi('جاري تحميل أكواد التفعيل...', 'Loading activation codes...')
+                              : bi('لا توجد أكواد تفعيل بعد. اضغط "توليد الأكواد" أعلاه لإصدار أول كود.', 'No activation codes yet. Use the form above to generate codes.')}
+                          </td>
+                        </tr>
+                      ) : (
+                        activationCodes.map((c) => {
+                          const linkedStore = c.redeemed_tenant_id ? tenantMap.get(c.redeemed_tenant_id) : null;
+                          const badgeCls =
+                            c.status === 'unused'
+                              ? 'badge-success'
+                              : c.status === 'redeemed'
+                              ? 'badge-primary'
+                              : 'badge-danger';
+                          const statusLabel =
+                            c.status === 'unused'
+                              ? bi('جاهز للاستخدام', 'Unused')
+                              : c.status === 'redeemed'
+                              ? bi('مُستخدم', 'Redeemed')
+                              : bi('ملغي', 'Revoked');
+
+                          return (
+                            <tr key={c.id}>
+                              <td>
+                                <code style={{ fontWeight: 700, direction: 'ltr', display: 'inline-block' }}>
+                                  {c.code}
+                                </code>
+                              </td>
+                              <td>{c.business_type ? systemLabel(c.business_type) : bi('مفتوح للعميل', 'Any')}</td>
+                              <td>
+                                {c.plan_name} · {c.duration_days} {bi('يوم', 'd')}
+                              </td>
+                              <td>{c.max_devices}</td>
+                              <td>
+                                <span className={`badge ${badgeCls}`}>{statusLabel}</span>
+                              </td>
+                              <td>{linkedStore ? linkedStore.store_name : c.note || '—'}</td>
+                              <td>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(c.code);
+                                      sounds.playClick();
+                                      toastSuccess(bi('تم نسخ كود التفعيل', 'Activation code copied'));
+                                    }}
+                                  >
+                                    <Copy size={13} />
+                                  </Button>
+                                  {c.status === 'unused' && (
+                                    <Button
+                                      type="button"
+                                      variant="danger-outline"
+                                      size="sm"
+                                      onClick={() => handleRevokeActivationCode(c.id, c.code)}
+                                    >
+                                      <Ban size={13} />
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
         </main>
       </div>
 
@@ -2075,6 +2412,73 @@ export function AdminPortalPage({ onExit }: AdminPortalPageProps): React.ReactEl
         passwordUsed={shareState?.password || null}
         onClose={() => setShareState(null)}
       />
+      <Modal
+        isOpen={Boolean(secretPrompt)}
+        onClose={() => {
+          if (!secretPromptSaving) {
+            setSecretPrompt(null);
+            setSecretPromptValue('');
+          }
+        }}
+        title={secretPrompt?.title || ''}
+        width={420}
+      >
+        {secretPrompt && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const trimmed = secretPromptValue.trim();
+              if (secretPrompt.pinOnly) {
+                if (!/^\d{4}$/.test(trimmed)) {
+                  toastError(bi('يجب إدخال رمز PIN مكوّن من 4 أرقام فقط', 'PIN must be exactly 4 digits'));
+                  return;
+                }
+              } else if (trimmed.length < secretPrompt.minLength) {
+                toastError(bi(`الحد الأدنى ${secretPrompt.minLength} أحرف`, `Minimum ${secretPrompt.minLength} characters`));
+                return;
+              }
+              setSecretPromptSaving(true);
+              try {
+                await secretPrompt.onSubmit(trimmed);
+                setSecretPrompt(null);
+                setSecretPromptValue('');
+              } finally {
+                setSecretPromptSaving(false);
+              }
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+          >
+            <Input
+              label={secretPrompt.label}
+              type="password"
+              inputMode={secretPrompt.pinOnly ? 'numeric' : undefined}
+              maxLength={secretPrompt.pinOnly ? 4 : 64}
+              placeholder={secretPrompt.placeholder}
+              value={secretPromptValue}
+              onChange={(e) => setSecretPromptValue(e.target.value)}
+              autoComplete="new-password"
+              spellCheck={false}
+              autoFocus
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={secretPromptSaving}
+                onClick={() => {
+                  setSecretPrompt(null);
+                  setSecretPromptValue('');
+                }}
+              >
+                {bi('إلغاء', 'Cancel')}
+              </Button>
+              <Button type="submit" variant="primary" disabled={secretPromptSaving}>
+                {secretPromptSaving ? bi('جاري الحفظ…', 'Saving…') : bi('حفظ', 'Save')}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

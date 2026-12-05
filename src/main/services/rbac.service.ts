@@ -180,7 +180,14 @@ export class RbacService {
     const effectiveActorId = actorUserId ?? this.sessionService.getCurrentUserId();
     const role = effectiveActorId ? this.getUserRole(effectiveActorId) : this.sessionService.getCurrentRole();
 
-    if (role && !hasPermission(role, permission) && !getRequiredOverride(role, permission)) {
+    if (!role) {
+      return {
+        success: false,
+        error: 'لا توجد جلسة مستخدم نشطة لتقديم طلب التفويض',
+      };
+    }
+
+    if (!hasPermission(role, permission) && !getRequiredOverride(role, permission)) {
       this.auditService.log({
         userId: effectiveActorId ?? 0,
         action: 'SECURITY_OVERRIDE_DENIED_NON_OVERRIDABLE',

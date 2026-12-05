@@ -22,7 +22,15 @@ export interface AdminAccountConfig {
   readonly role: UserRole;
 }
 
-const isTestEnv = Boolean(process.env.VITEST || process.env.NODE_ENV === 'test');
+let isPackagedElectron = false;
+try {
+  const electron = require('electron');
+  isPackagedElectron = Boolean(electron?.app?.isPackaged);
+} catch {
+  isPackagedElectron = false;
+}
+
+const isTestEnv = !isPackagedElectron && Boolean(process.env.VITEST || process.env.NODE_ENV === 'test');
 
 // في حال عدم ضبط متغير البيئة في الإنتاج، يتم توليد كلمة مرور عشوائية آمنة وقت التشغيل بدلاً من نص ثابت في الكود
 const runtimeOwnerFallbackPassword = isTestEnv

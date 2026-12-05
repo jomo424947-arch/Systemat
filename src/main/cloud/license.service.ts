@@ -122,22 +122,8 @@ export class CloudLicenseService {
     const now = Date.now();
     const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-    // 1. إذا كان الترخيص ملغياً (Revoked)
+    // 1. إذا كان الترخيص ملغياً أو الحساب محظوراً (Revoked / Suspended) — إيقاف فوري بدون فترة سماح
     if (status === 'revoked') {
-      let firstRevokedStr = this.getSetting('cloud_first_revoked_at');
-      if (!firstRevokedStr) {
-        firstRevokedStr = new Date().toISOString();
-        this.setSetting('cloud_first_revoked_at', firstRevokedStr);
-      }
-
-      const firstRevokedMs = new Date(firstRevokedStr).getTime();
-      const elapsedDays = (now - firstRevokedMs) / MS_PER_DAY;
-
-      if (elapsedDays <= 30) {
-        const remaining = Math.max(0, Math.ceil(30 - elapsedDays));
-        return { inGracePeriod: true, graceDaysRemaining: remaining, isAllowed: true };
-      }
-
       return { inGracePeriod: false, graceDaysRemaining: 0, isAllowed: false };
     }
 

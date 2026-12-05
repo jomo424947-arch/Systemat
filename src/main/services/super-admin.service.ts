@@ -23,7 +23,9 @@ import { hashPassword, hashPin } from './auth.service';
 import { backupService } from './backup.service';
 import { syncEngineService } from '../sync';
 import {
+  AdminActivationCodeRecord,
   AdminBackupRecord,
+  AdminCreateActivationCodesInput,
   AdminCreateTenantInput,
   AdminDeviceRecord,
   AdminOverviewPayload,
@@ -567,6 +569,61 @@ export class SuperAdminService {
     return { tenant: createdTenant, passwordUsed: password };
   }
 
+  private async resolveOwnerAuthId(
+    ownerAuthId?: string | null,
+    ownerEmail?: string | null
+  ): Promise<string | null> {
+    if (ownerAuthId) return ownerAuthId;
+    const cleanEmail = String(ownerEmail || '').trim().toLowerCase();
+    if (!cleanEmail) return null;
+    try {
+      const list = await this.supabaseAdminRequest('GET', '/auth/v1/admin/users?page=1&per_page=500');
+      const users = Array.isArray(list.data?.users) ? list.data.users : [];
+      const match = users.find((u: any) => String(u.email || '').toLowerCase() === cleanEmail);
+      return match?.id || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async isProtectedAdminEmail(email?: string | null): Promise<boolean> {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return false;
+    const env = this.getEnvCredentials();
+    if (env.email && clean === env.email.toLowerCase()) return true;
+    try {
+      const res = await this.supabaseAdminRequest(
+        'GET',
+        `/rest/v1/admin_users?email=ilike.${encodeURIComponent(clean)}&select=email`
+      );
+      return Array.isArray(res.data) && res.data.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private async cascadeTenantBanState(
+    tenant: { id: string; owner_auth_id?: string | null; owner_email?: string | null },
+    ban: boolean
+  ): Promise<void> {
+    await this.supabaseAdminRequest(
+      'PATCH',
+      `/rest/v1/tenant_devices?tenant_id=eq.${encodeURIComponent(tenant.id)}`,
+      { is_active: !ban }
+    ).catch(() => {});
+
+    const env = this.getEnvCredentials();
+    if (!env.serviceRoleKey) return;
+    if (ban && (await this.isProtectedAdminEmail(tenant.owner_email))) return;
+
+    const authId = await this.resolveOwnerAuthId(tenant.owner_auth_id, tenant.owner_email);
+    if (authId) {
+      await this.supabaseAdminRequest('PUT', `/auth/v1/admin/users/${encodeURIComponent(authId)}`, {
+        ban_duration: ban ? '87600h' : 'none',
+      }).catch(() => {});
+    }
+  }
+
   async updateTenant(id: string, patch: AdminUpdateTenantInput): Promise<AdminTenantRecord> {
     this.assertAuthenticated();
     const cleanPatch: Record<string, unknown> = { ...patch };
@@ -585,7 +642,13 @@ export class SuperAdminService {
       throw new Error(resp.data?.message || resp.raw || 'فشل تحديث بيانات المتجر');
     }
 
-    return (Array.isArray(resp.data) ? resp.data[0] : resp.data) as AdminTenantRecord;
+    const updated = (Array.isArray(resp.data) ? resp.data[0] : resp.data) as AdminTenantRecord;
+    if (updated && patch.subscription_status === 'suspended') {
+      await this.cascadeTenantBanState(updated, true);
+    } else if (updated && (patch.subscription_status === 'active' || patch.subscription_status === 'trial')) {
+      await this.cascadeTenantBanState(updated, false);
+    }
+    return updated;
   }
 
   async regenerateLicenseKey(id: string): Promise<AdminTenantRecord> {
@@ -593,11 +656,91 @@ export class SuperAdminService {
     return this.updateTenant(id, { license_key: generateSystematLicenseKey() });
   }
 
+  async listActivationCodes(): Promise<AdminActivationCodeRecord[]> {
+    this.assertAuthenticated();
+    const resp = await this.supabaseAdminRequest(
+      'GET',
+      '/rest/v1/activation_codes?select=*&order=created_at.desc&limit=200'
+    );
+    if (resp.status >= 400) {
+      throw new Error(
+        resp.data?.message ||
+          'جدول activation_codes غير موجود بعد — نفّذ ملف الترحيل 20261205000000_activation_codes_and_oauth.sql'
+      );
+    }
+    return Array.isArray(resp.data) ? (resp.data as AdminActivationCodeRecord[]) : [];
+  }
+
+  async createActivationCodes(
+    input: AdminCreateActivationCodesInput
+  ): Promise<AdminActivationCodeRecord[]> {
+    this.assertAuthenticated();
+    const count = Math.min(25, Math.max(1, Number(input.count || 1)));
+    const bType =
+      input.business_type === 'mobile_shop' ||
+      input.business_type === 'vet_pharmacy' ||
+      input.business_type === 'general_retail'
+        ? input.business_type
+        : null;
+    const rows = Array.from({ length: count }, () => ({
+      code: generateSystematLicenseKey(),
+      business_type: bType,
+      plan_name: (input.plan_name || 'pro').trim() || 'pro',
+      duration_days: Math.min(3650, Math.max(1, Number(input.duration_days || 365))),
+      max_devices: Math.min(20, Math.max(1, Number(input.max_devices || 2))),
+      enabled_modules: bType ? getDefaultModulesForBusiness(bType) : null,
+      status: 'unused',
+      note: input.note?.trim() || null,
+      created_by: this.activeSession?.email || this.activeSession?.username || 'superadmin',
+    }));
+
+    const resp = await this.supabaseAdminRequest('POST', '/rest/v1/activation_codes', rows);
+    if (resp.status >= 400) {
+      throw new Error(resp.data?.message || 'فشل توليد أكواد التفعيل');
+    }
+    return Array.isArray(resp.data) ? (resp.data as AdminActivationCodeRecord[]) : [resp.data];
+  }
+
+  async revokeActivationCode(id: string): Promise<{ ok: boolean }> {
+    this.assertAuthenticated();
+    const resp = await this.supabaseAdminRequest(
+      'PATCH',
+      `/rest/v1/activation_codes?id=eq.${encodeURIComponent(id)}`,
+      { status: 'revoked' }
+    );
+    if (resp.status >= 400) {
+      throw new Error(resp.data?.message || 'فشل إلغاء كود التفعيل');
+    }
+    return { ok: true };
+  }
+
   async deleteTenant(id: string, hard = false): Promise<{ ok: boolean }> {
     this.assertAuthenticated();
+    const existingResp = await this.supabaseAdminRequest(
+      'GET',
+      `/rest/v1/tenants?id=eq.${encodeURIComponent(id)}&select=id,owner_auth_id,owner_email`
+    ).catch(() => ({ status: 404, data: [] }));
+    const existing = Array.isArray(existingResp.data) ? existingResp.data[0] : null;
+
+    if (existing) {
+      await this.supabaseAdminRequest('PATCH', `/rest/v1/tenants?id=eq.${encodeURIComponent(id)}`, {
+        subscription_status: 'suspended',
+      }).catch(() => {});
+      await this.cascadeTenantBanState(existing, true);
+    }
+
     if (hard) {
       const resp = await this.supabaseAdminRequest('DELETE', `/rest/v1/tenants?id=eq.${encodeURIComponent(id)}`);
       if (resp.status >= 400) throw new Error(resp.data?.message || 'فشل الحذف النهائي للمتجر');
+      const env = this.getEnvCredentials();
+      if (existing && env.serviceRoleKey && !(await this.isProtectedAdminEmail(existing.owner_email))) {
+        const authId = await this.resolveOwnerAuthId(existing.owner_auth_id, existing.owner_email);
+        if (authId) {
+          await this.supabaseAdminRequest('DELETE', `/auth/v1/admin/users/${encodeURIComponent(authId)}`).catch(
+            () => {}
+          );
+        }
+      }
       return { ok: true };
     }
 
@@ -798,6 +941,12 @@ export class SuperAdminService {
 
   async toggleAuthUserBan(authUserId: string, ban: boolean): Promise<{ ok: boolean }> {
     this.assertAuthenticated();
+    const userInfo = await this.supabaseAdminRequest(
+      'GET',
+      `/auth/v1/admin/users/${encodeURIComponent(authUserId)}`
+    ).catch(() => ({ status: 404, data: null }));
+    const email = String(userInfo.data?.email || '').trim().toLowerCase();
+
     const resp = await this.supabaseAdminRequest(
       'PUT',
       `/auth/v1/admin/users/${encodeURIComponent(authUserId)}`,
@@ -806,11 +955,67 @@ export class SuperAdminService {
     if (resp.status >= 400) {
       throw new Error(resp.data?.msg || resp.data?.message || 'فشل تحديث حالة حظر الحساب');
     }
+
+    // مزامنة الحظر فوراً مع جدول المتاجر والأجهزة لضمان مسح الحساب محلياً فور اتصال العميل بالإنترنت
+    const filterParts = [`owner_auth_id.eq.${authUserId}`];
+    if (email) filterParts.push(`owner_email.ilike.${email}`);
+    const tenantsResp = await this.supabaseAdminRequest(
+      'GET',
+      `/rest/v1/tenants?or=(${encodeURIComponent(filterParts.join(','))})&select=id,subscription_status,deleted_at`
+    ).catch(() => ({ status: 500, data: [] }));
+    const matchingTenants = Array.isArray(tenantsResp.data) ? tenantsResp.data : [];
+    for (const t of matchingTenants) {
+      if (ban) {
+        await this.supabaseAdminRequest('PATCH', `/rest/v1/tenants?id=eq.${encodeURIComponent(t.id)}`, {
+          subscription_status: 'suspended',
+        }).catch(() => {});
+        await this.supabaseAdminRequest(
+          'PATCH',
+          `/rest/v1/tenant_devices?tenant_id=eq.${encodeURIComponent(t.id)}`,
+          { is_active: false }
+        ).catch(() => {});
+      } else if (!t.deleted_at && t.subscription_status === 'suspended') {
+        await this.supabaseAdminRequest('PATCH', `/rest/v1/tenants?id=eq.${encodeURIComponent(t.id)}`, {
+          subscription_status: 'active',
+        }).catch(() => {});
+        await this.supabaseAdminRequest(
+          'PATCH',
+          `/rest/v1/tenant_devices?tenant_id=eq.${encodeURIComponent(t.id)}`,
+          { is_active: true }
+        ).catch(() => {});
+      }
+    }
+
     return { ok: true };
   }
 
   async deleteAuthUser(authUserId: string): Promise<{ ok: boolean }> {
     this.assertAuthenticated();
+    const userInfo = await this.supabaseAdminRequest(
+      'GET',
+      `/auth/v1/admin/users/${encodeURIComponent(authUserId)}`
+    ).catch(() => ({ status: 404, data: null }));
+    const email = String(userInfo.data?.email || '').trim().toLowerCase();
+
+    const filterParts = [`owner_auth_id.eq.${authUserId}`];
+    if (email) filterParts.push(`owner_email.ilike.${email}`);
+    const tenantsResp = await this.supabaseAdminRequest(
+      'GET',
+      `/rest/v1/tenants?or=(${encodeURIComponent(filterParts.join(','))})&select=id`
+    ).catch(() => ({ status: 500, data: [] }));
+    const matchingTenants = Array.isArray(tenantsResp.data) ? tenantsResp.data : [];
+    for (const t of matchingTenants) {
+      await this.supabaseAdminRequest('PATCH', `/rest/v1/tenants?id=eq.${encodeURIComponent(t.id)}`, {
+        subscription_status: 'suspended',
+        deleted_at: new Date().toISOString(),
+      }).catch(() => {});
+      await this.supabaseAdminRequest(
+        'PATCH',
+        `/rest/v1/tenant_devices?tenant_id=eq.${encodeURIComponent(t.id)}`,
+        { is_active: false }
+      ).catch(() => {});
+    }
+
     const resp = await this.supabaseAdminRequest(
       'DELETE',
       `/auth/v1/admin/users/${encodeURIComponent(authUserId)}`
@@ -1008,7 +1213,7 @@ export class SuperAdminService {
       db.prepare('UPDATE users SET is_active = ? WHERE id = ?').run(opts.is_active ? 1 : 0, userId);
     }
     if (opts.unlock) {
-      db.prepare('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?').run(userId);
+      db.prepare('UPDATE users SET failed_login_count = 0, locked_until = NULL WHERE id = ?').run(userId);
     }
     return { ok: true };
   }

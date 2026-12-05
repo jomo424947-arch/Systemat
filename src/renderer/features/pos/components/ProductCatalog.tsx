@@ -38,6 +38,19 @@ const categoryIconMap: Record<string, string> = {
   عام: 'inventory_2',
 };
 
+function resolveCategoryIcon(catName: string): string {
+  if (categoryIconMap[catName]) return categoryIconMap[catName];
+  const n = normalizeArabic(catName);
+  if (n.includes('هاتف') || n.includes('موبايل') || n.includes('smartphone')) return 'smartphone';
+  if (n.includes('مضاد') || n.includes('لقاح') || n.includes('دواء') || n.includes('ادويه') || n.includes('فيتامين') || n.includes('بيطر')) return 'medication';
+  if (n.includes('علف') || n.includes('اعلاف') || n.includes('حيوان') || n.includes('مواشي') || n.includes('دواجن')) return 'pets';
+  if (n.includes('شاحن') || n.includes('كابل')) return 'power';
+  if (n.includes('سماع')) return 'headphones';
+  if (n.includes('جراب') || n.includes('حماي')) return 'shield';
+  if (n.includes('صيان') || n.includes('قطع غيار')) return 'build';
+  return 'inventory_2';
+}
+
 const PAGE_SIZE = 48;
 
 export function ProductCatalogComponent({
@@ -422,7 +435,7 @@ export function ProductCatalogComponent({
                 999;
               const hasMultipleVariants = (product.variants?.length || 0) > 1;
               const catName = product.category_name || product.category || 'عام';
-              const catIcon = categoryIconMap[catName] || 'smartphone';
+              const catIcon = resolveCategoryIcon(catName);
 
               const isOutOfStock = totalStock <= 0;
               const isLowStock = totalStock > 0 && totalStock <= 5;
@@ -563,7 +576,7 @@ export function ProductCatalogComponent({
                       </div>
                       {hasMultipleVariants && (
                         <div style={{ fontSize: 9.5, color: 'var(--color-primary)', fontWeight: 600 }}>
-                          {product.variants.length} درجات / خيارات
+                          {product.variants.length} خيارات متاحة
                         </div>
                       )}
                     </div>
@@ -642,9 +655,10 @@ export function ProductCatalogComponent({
         )}
       </div>
 
-      {/* نافذة سريعة لاختيار الدرجة / الحجم في حال كان للمنتج أكثر من Variant */}
+      {/* نافذة سريعة لاختيار النوع / المقاس في حال كان للمنتج أكثر من Variant */}
       {variantModalProduct && (
         <div
+          className="app-modal-backdrop"
           style={{
             position: 'fixed',
             inset: 0,
@@ -659,7 +673,10 @@ export function ProductCatalogComponent({
           onClick={() => setVariantModalProduct(null)}
         >
           <div
-            className="glass-card animate-scale-in"
+            role="dialog"
+            aria-modal="true"
+            aria-label={variantModalProduct.name_ar || 'اختيار الخيار'}
+            className="glass-card animate-scale-in app-modal-dialog"
             style={{
               width: '100%',
               maxWidth: 420,

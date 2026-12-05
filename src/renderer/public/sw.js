@@ -1,4 +1,4 @@
-const CACHE_NAME = 'systemat-pwa-v3.0.0';
+const CACHE_NAME = 'systemat-pwa-v3.1.0';
 const CORE_SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './logo.png', './favicon.ico'];
 
 self.addEventListener('install', (event) => {
@@ -22,7 +22,14 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  // استثناء مسارات الـ API والمصادقة والتحميلات تماماً من الكاش
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/auth/') ||
+    url.pathname.startsWith('/downloads/')
+  ) {
+    return;
+  }
 
   event.respondWith(
     fetch(req)

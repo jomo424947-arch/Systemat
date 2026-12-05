@@ -7,6 +7,9 @@
  */
 
 import { BrowserWindow, app } from 'electron';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 export interface PrintEngineJobOptions {
   html: string;
@@ -56,7 +59,7 @@ class PrintEngine {
     this.workerWindow = new BrowserWindow({
       show: false,
       width: 450,
-      height: 700,
+      height: 120,
       useContentSize: true,
       webPreferences: {
         nodeIntegration: false,
@@ -96,7 +99,9 @@ class PrintEngine {
     }
 
     const timeoutDuration = options.timeoutMs || 8000;
+    const isSilent = options.silent !== false;
     const win = this.getOrCreateWorkerWindow();
+    let tempHtmlFile: string | null = null;
 
     return new Promise<PrintEngineResult>(async (resolve) => {
       let isDone = false;
@@ -104,7 +109,14 @@ class PrintEngine {
       const finish = async (success: boolean, reason?: string) => {
         if (isDone) return;
         isDone = true;
-        clearTimeout(safetyTimer);
+        if (safetyTimer) clearTimeout(safetyTimer);
+
+        if (tempHtmlFile) {
+          try {
+            fs.unlinkSync(tempHtmlFile);
+          } catch {}
+          tempHtmlFile = null;
+        }
 
         // تفريغ محتوى النافذة الخفية لتوفير الذاكرة دون تدميرها
         try {
@@ -119,23 +131,34 @@ class PrintEngine {
         });
       };
 
-      // مؤقت أمان قصوي لمنع تعليق التطبيق أو الأزرار
-      const safetyTimer = setTimeout(() => {
-        console.warn(`[PrintEngine] انتهت مهلة استجابة الطابعة (${timeoutDuration}ms)`);
-        // في حال علقت النافذة تماماً يتم تدميرها للتعافي التلقائي
-        try {
-          if (!win.isDestroyed()) {
-            win.destroy();
-            this.workerWindow = null;
-          }
-        } catch {}
-        finish(false, 'انتهت مهلة استجابة الطابعة، تأكد من تشغيلها وتوصيلها بالكمبيوتر');
-      }, timeoutDuration);
+      // مؤقت أمان قصوي للطباعة الصامتة لمنع تعليق التطبيق أو الأزرار (لا نقتل مربع الحوار التفاعلي)
+      const safetyTimer = isSilent
+        ? setTimeout(() => {
+            console.warn(`[PrintEngine] انتهت مهلة استجابة الطابعة (${timeoutDuration}ms)`);
+            // في حال علقت النافذة تماماً يتم تدميرها للتعافي التلقائي
+            try {
+              if (!win.isDestroyed()) {
+                win.destroy();
+                this.workerWindow = null;
+              }
+            } catch {}
+            finish(false, 'انتهت مهلة استجابة الطابعة، تأكد من تشغيلها وتوصيلها بالكمبيوتر');
+          }, timeoutDuration)
+        : null;
 
       try {
-        // تحميل كود HTML مباشرة
-        const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(options.html)}`;
-        await win.loadURL(dataUrl);
+        // تحميل HTML عبر ملف مؤقت عند كبر الحجم (شعارات base64 أو عشرات الملصقات) لتفادي حد 2MB لروابط data:
+        if (options.html.length > 180_000) {
+          tempHtmlFile = path.join(
+            os.tmpdir(),
+            `systemat-print-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.html`
+          );
+          fs.writeFileSync(tempHtmlFile, options.html, 'utf8');
+          await win.loadFile(tempHtmlFile);
+        } else {
+          const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(options.html)}`;
+          await win.loadURL(dataUrl);
+        }
 
         // التأكد من استقرار التصيير ورسم المتجهات SVG
         await win.webContents.executeJavaScript(
@@ -147,7 +170,7 @@ class PrintEngine {
         if (options.calculateDynamicHeight) {
           try {
             const measuredHeightPx: number = await win.webContents.executeJavaScript(
-              'Math.ceil((document.documentElement.scrollHeight || document.body.scrollHeight || 400))'
+              'Math.ceil((document.body ? document.body.scrollHeight : 0) || document.documentElement.scrollHeight || 400)'
             );
             // تحويل البكسل (96 DPI) إلى ميكرون + هامش أمان صغير 15mm لضمان عدم اقتطاع السطور الأخيرة
             // 1 px = 25400 / 96 microns ≈ 264.58 microns

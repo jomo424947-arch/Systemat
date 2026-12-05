@@ -16,6 +16,7 @@ import '../landing/systemat-portal.css';
 interface AuthShellProps {
   children: React.ReactNode;
   wide?: boolean;
+  split?: boolean;
   onBack?: () => void;
   footerRight?: React.ReactNode;
   belowCard?: React.ReactNode;
@@ -24,6 +25,7 @@ interface AuthShellProps {
 export function AuthShell({
   children,
   wide = false,
+  split = false,
   onBack,
   footerRight,
   belowCard,
@@ -32,6 +34,12 @@ export function AuthShell({
   const isAr = language === 'ar';
   const BackIcon = isAr ? ArrowRight : ArrowLeft;
 
+  const cardClass = split
+    ? 'sp-auth-card sp-auth-card-split'
+    : wide
+    ? 'sp-auth-card sp-auth-card-wide'
+    : 'sp-auth-card';
+
   return (
     <div className="sp-scope">
       <div className="sp-auth-page">
@@ -39,10 +47,15 @@ export function AuthShell({
 
         {/* Top Bar */}
         <header className="sp-auth-header">
-          <div className="sp-brand" style={{ cursor: 'default' }}>
-            <BrandMark size={34} />
+          <div className="sp-brand" style={{ cursor: onBack ? 'pointer' : 'default' }} onClick={onBack}>
+            <BrandMark size={36} />
             <div>
-              <div className="sp-brand-name">{bi('سيستمات', 'Systemat')}</div>
+              <div className="sp-brand-row">
+                <span className="sp-brand-name">{bi('سيستمات', 'Systemat')}</span>
+                <span className="sp-brand-en" translate="no">
+                  {isAr ? 'Systemat' : 'سيستمات'}
+                </span>
+              </div>
               <div className="sp-brand-sub">{bi('إدارة متكاملة لمحلك', 'Unified Store Management')}</div>
             </div>
           </div>
@@ -50,7 +63,7 @@ export function AuthShell({
           <div className="sp-auth-tools">
             <span className="sp-status-pill">
               <span className="sp-status-dot" aria-hidden="true" />
-              <span>{bi('جاهز', 'Ready')}</span>
+              <span>{bi('اتصال آمن', 'Secure')}</span>
             </span>
 
             <button
@@ -62,7 +75,7 @@ export function AuthShell({
               }}
               aria-label={bi('التبديل إلى الإنجليزية', 'Switch to Arabic')}
             >
-              <span>{isAr ? 'English' : 'العربية'}</span>
+              <span>{isAr ? 'EN' : 'عربي'}</span>
             </button>
 
             <button
@@ -96,9 +109,7 @@ export function AuthShell({
 
         {/* Centered Card */}
         <main className="sp-auth-center">
-          <div className={`sp-auth-card ${wide ? 'sp-auth-card-wide' : ''}`}>
-            {children}
-          </div>
+          <div className={cardClass}>{children}</div>
           {belowCard}
         </main>
 
@@ -111,17 +122,15 @@ export function AuthShell({
             </span>
             <span className="sp-feature-pill">
               <RefreshCw size={12} />
-              <span>{bi('شغّال أوفلاين بكامل سرعته', 'Works at full speed offline')}</span>
+              <span>{bi('شغّال أوفلاين بكامل سرعته', 'Full speed offline')}</span>
             </span>
             <span className="sp-feature-pill">
               <ShieldCheck size={12} />
-              <span>{bi('حفظ تلقائي آمن', 'Automatic backup')}</span>
+              <span>{bi('عزل وحفظ سحابي تلقائي', 'Isolated & backed up')}</span>
             </span>
           </div>
 
-          <div className="sp-auth-footer-meta">
-            {footerRight}
-          </div>
+          <div className="sp-auth-footer-meta">{footerRight}</div>
         </footer>
       </div>
     </div>

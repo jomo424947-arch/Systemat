@@ -1057,7 +1057,7 @@ export function CustomersScreen(): React.ReactElement {
         icon={<GlassIcon icon={FileText} size="sm" variant="brand" />}
         width={720}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div id="statement-print-area" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {isStatementLoading ? (
             <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
               جاري تجهيز كشف الحساب وحساب الأرصدة...
@@ -1166,7 +1166,7 @@ export function CustomersScreen(): React.ReactElement {
               </div>
 
               {/* أزرار الإجراءات في كشف الحساب */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
+              <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
                 <Button
                   variant="secondary"
                   onClick={() => {

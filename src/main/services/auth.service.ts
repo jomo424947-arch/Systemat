@@ -612,12 +612,20 @@ export class AuthService {
     const updatedUser = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as User;
 
     if (actorUserId) {
+      // حجب كلمة المرور ورمز PIN نهائياً من سجل التدقيق والمزامنة السحابية
+      const { password: _redactedPassword, pin: _redactedPin, ...safeChanges } = input as any;
       this.auditService.log({
         userId: actorUserId,
         action: 'UPDATE_USER',
         entityType: 'users',
         entityId: id,
-        details: { changes: input },
+        details: {
+          changes: {
+            ...safeChanges,
+            ...(input.password && input.password.trim() ? { passwordChanged: true } : {}),
+            ...(input.pin !== undefined ? { pinChanged: true } : {}),
+          },
+        },
       });
     }
 
@@ -840,7 +848,14 @@ export class AuthService {
           .filter(Boolean)
       );
     }
-    if (process.env.VITEST || process.env.NODE_ENV === 'test') {
+    let isPackagedElectron = false;
+    try {
+      const electron = require('electron');
+      isPackagedElectron = Boolean(electron?.app?.isPackaged);
+    } catch {
+      isPackagedElectron = false;
+    }
+    if (!isPackagedElectron && (process.env.VITEST || process.env.NODE_ENV === 'test')) {
       codes.push(['2784', 'ACA5', 'A4E7', 'B14C'].join('-'));
     }
     return codes;

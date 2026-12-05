@@ -50,7 +50,7 @@ describe('Systemat Phase 3 — لوحة السوبر أدمن المدمجة ب�
     expect(pkg.build.appId).toBe('com.systemat.platform');
     expect(pkg.build.productName).toContain('Systemat');
     expect(pkg.scripts['dev:mobile']).toContain('--host');
-    expect(pkg.scripts.admin).toContain('/#/admin');
+    expect(pkg.scripts.admin).toMatch(/(\/#\/admin|\/super-admin)/);
   });
 
   test('إزالة ملفات الأدمن القديمة (HTML/JS) وتوفر لوحة الأدمن المدمجة بالكامل بـ TypeScript داخل البرنامج', () => {

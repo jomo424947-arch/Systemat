@@ -391,7 +391,7 @@ export class CashService {
       .prepare(`
         SELECT COALESCE(SUM(amount), 0) as total 
         FROM cash_movements 
-        WHERE shift_id = ? AND type = 'deposit' AND note != 'رصيد افتتاحي للوردية'
+        WHERE shift_id = ? AND type = 'deposit' AND COALESCE(note, '') != 'رصيد افتتاحي للوردية'
       `)
       .get(shiftId) as { total: number };
 

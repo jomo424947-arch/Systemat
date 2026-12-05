@@ -1,114 +1,129 @@
 import React from 'react';
+import { Maximize2, ShieldCheck, WifiOff } from 'lucide-react';
+import { BusinessType } from '../../../shared/types/systemat.types';
+import { SYSTEM_PRODUCTS, SystemProductMeta } from './landingCopy';
 
 interface HeroMockupProps {
   isAr: boolean;
+  activeSystem: BusinessType;
+  onSelectSystem: (sys: BusinessType) => void;
+  onExpandImage: (img: string, title: string, badge: string) => void;
 }
 
-export function HeroMockup({ isAr }: HeroMockupProps): React.ReactElement {
+/**
+ * معاينة حقيقية تفاعلية لنظام سيستمات (Real Live App Preview Frame)
+ * تعرض لقطات شاشة فعلية للأنظمة الثلاثة مع إمكانية التبديل الفوري والتكبير (Lightbox)
+ */
+export function HeroMockup({
+  isAr,
+  activeSystem,
+  onSelectSystem,
+  onExpandImage,
+}: HeroMockupProps): React.ReactElement {
+  const current: SystemProductMeta =
+    SYSTEM_PRODUCTS.find((s) => s.id === activeSystem) || SYSTEM_PRODUCTS[0];
+
+  const caption = isAr ? current.previewCaptionAr : current.previewCaptionEn;
+
   return (
-    <div className="sp-mockup-stage" aria-hidden="true">
-      <div className="sp-mockup-window">
-        <div className="sp-mockup-bar">
-          <div className="sp-mockup-dots">
-            <span />
-            <span />
-            <span />
-          </div>
-          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--sp-text-3)' }}>
-            {isAr ? 'ملخص اليوم — سيستمات' : 'Daily Overview — Systemat'}
-          </span>
-        </div>
-
-        <div className="sp-mockup-body">
-          <div className="sp-mockup-rail">
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-
-          <div className="sp-mockup-main">
-            <div className="sp-kpi-row">
-              <div className="sp-kpi-box">
-                <span>{isAr ? 'مبيعات اليوم' : 'Sales today'}</span>
-                <strong className="sp-num">{isAr ? '18.4k ج.م' : 'EGP 18.4k'}</strong>
-              </div>
-              <div className="sp-kpi-box">
-                <span>{isAr ? 'عدد الفواتير' : 'Invoices'}</span>
-                <strong className="sp-num">126</strong>
-              </div>
-              <div className="sp-kpi-box">
-                <span>{isAr ? 'نواقص المخزن' : 'Low stock'}</span>
-                <strong className="sp-num">4</strong>
-              </div>
-            </div>
-
-            <div className="sp-chart-box">
-              <div className="sp-chart-head">
-                <span>{isAr ? 'حركة المبيعات الأسبوعية' : 'Weekly sales trend'}</span>
-                <span className="sp-chart-pill">+18%</span>
-              </div>
-              <svg viewBox="0 0 360 88" style={{ width: '100%', height: 76, display: 'block' }} preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="spChartFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--sp-primary)" stopOpacity="0.22" />
-                    <stop offset="100%" stopColor="var(--sp-primary)" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M0 74 C45 66, 75 44, 115 50 S185 24, 230 34 S305 16, 360 10 L360 88 L0 88 Z"
-                  fill="url(#spChartFill)"
-                />
-                <path
-                  d="M0 74 C45 66, 75 44, 115 50 S185 24, 230 34 S305 16, 360 10"
-                  fill="none"
-                  stroke="var(--sp-primary)"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-
-            <div className="sp-mini-rows">
-              <div className="sp-mini-row">
-                <span>{isAr ? 'فاتورة كاشير #418' : 'POS Invoice #418'}</span>
-                <strong className="sp-num" style={{ color: 'var(--sp-text)' }}>
-                  {isAr ? '650 ج.م' : 'EGP 650'}
-                </strong>
-              </div>
-              <div className="sp-mini-row">
-                <span>{isAr ? 'استلام صيانة #104' : 'Repair Ticket #104'}</span>
-                <strong className="sp-num" style={{ color: 'var(--sp-text)' }}>
-                  {isAr ? '320 ج.م' : 'EGP 320'}
-                </strong>
-              </div>
-            </div>
-          </div>
-        </div>
+    <div className="sp-showcase-stage">
+      {/* System Switcher Pills */}
+      <div
+        className="sp-showcase-switcher"
+        role="tablist"
+        aria-label={isAr ? 'معاينة أنظمة سيستمات' : 'Preview Systemat verticals'}
+      >
+        {SYSTEM_PRODUCTS.map((sys) => {
+          const isSelected = sys.id === activeSystem;
+          return (
+            <button
+              key={sys.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              className={`sp-switcher-btn ${isSelected ? 'active' : ''}`}
+              onClick={() => onSelectSystem(sys.id)}
+            >
+              <span className="sp-switcher-brand" translate="no">
+                {sys.brandName}
+              </span>
+              <span className="sp-switcher-sub">
+                {sys.id === 'mobile_shop'
+                  ? isAr
+                    ? 'موبايلات'
+                    : 'Mobile'
+                  : sys.id === 'vet_pharmacy'
+                  ? isAr
+                    ? 'بيطري'
+                    : 'Vet'
+                  : isAr
+                  ? 'تجزئة'
+                  : 'Retail'}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="sp-mockup-float-card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--sp-text-2)' }}>
-            {isAr ? 'صافي ربح الأسبوع' : 'Weekly net profit'}
-          </span>
-          <span className="sp-status-dot" />
+      {/* Real Application Window Frame */}
+      <div className="sp-app-frame">
+        <div className="sp-app-frame-bar">
+          <div className="sp-frame-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+
+          <div className="sp-frame-caption">
+            <span className="sp-live-dot" aria-hidden="true" />
+            <span>{caption}</span>
+          </div>
+
+          <button
+            type="button"
+            className="sp-frame-expand"
+            onClick={() => onExpandImage(current.previewImg, caption, current.brandName)}
+            aria-label={isAr ? 'تكبير شاشة النظام' : 'Expand system screenshot'}
+            title={isAr ? 'تكبير الصورة' : 'Expand'}
+          >
+            <Maximize2 size={14} />
+          </button>
         </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 42 }}>
-          {[36, 54, 44, 72, 62, 92].map((h, i) => (
-            <span
-              key={i}
-              style={{
-                flex: 1,
-                height: `${h}%`,
-                borderRadius: '4px 4px 0 0',
-                backgroundColor: i === 5 ? 'var(--sp-primary)' : 'var(--sp-mint-dot)',
-                opacity: i === 5 ? 1 : 0.72,
-              }}
-            />
-          ))}
+
+        <button
+          type="button"
+          className="sp-app-viewport"
+          onClick={() => onExpandImage(current.previewImg, caption, current.brandName)}
+          aria-label={isAr ? `تكبير ${caption}` : `Inspect ${caption}`}
+        >
+          <img
+            src={current.previewImg}
+            alt={caption}
+            width={1710}
+            height={1020}
+            loading="eager"
+            decoding="async"
+          />
+          <span className="sp-zoom-hint" aria-hidden="true">
+            <Maximize2 size={13} />
+            <span>{isAr ? 'اضغط للتكبير' : 'Click to inspect'}</span>
+          </span>
+        </button>
+
+        {/* Bottom Status Strip */}
+        <div className="sp-frame-footer">
+          <span className="sp-frame-meta">
+            <WifiOff size={13} />
+            <span>{isAr ? 'يعمل 100% أوفلاين + مزامنة لحظية' : '100% Offline + Real-time Cloud Sync'}</span>
+          </span>
+          <span className="sp-frame-meta sp-frame-meta-emerald">
+            <ShieldCheck size={13} />
+            <span>{isAr ? 'واجهة فعلية من الإصدار 3.0' : 'Actual v3.0 Interface'}</span>
+          </span>
         </div>
       </div>
     </div>
   );
 }
+
+export { HeroMockup as HeroShowcase };

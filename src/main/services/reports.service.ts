@@ -527,7 +527,7 @@ export class ReportsService {
       .prepare(`
         SELECT COALESCE(SUM(amount), 0) AS total
         FROM cash_movements
-        WHERE type = 'deposit' AND note != 'رصيد افتتاحي للوردية'
+        WHERE type = 'deposit' AND COALESCE(note, '') != 'رصيد افتتاحي للوردية'
           AND (ref_type IS NULL OR ref_type NOT IN ('customer_payment', 'wallet_cash_in'))
           AND date(created_at) >= ? AND date(created_at) <= ?
       `)

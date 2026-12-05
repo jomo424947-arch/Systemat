@@ -111,6 +111,7 @@ export function AppIcon({
 
   const iconElement = (
     <span
+      aria-hidden="true"
       className={`material-symbols-outlined ${className}`}
       style={{
         fontSize: `${numSize}px`,

@@ -1,10 +1,14 @@
 /**
  * عميل TypeScript الموحد للوحة الإدارة المركزية (Super-Admin Client Bridge)
- * - يستخدم IPC الآمن مباشرة داخل تطبيق Electron
- * - ويستخدم جسر /api/super-admin/* المؤمّن تلقائياً عند الفتح من متصفح الويب أو الموبايل
+ * - يدعم التشغيل كـ Subdomain مستقل على الدومين (مثل admin.systemat.com) أو مسار (/super-admin و /admin مثل CCMS)
+ * - يستخدم IPC الآمن مباشرة داخل Electron (عند توفر ملف .env المحلي)
+ * - ويستخدم /api/super-admin/* على Vercel / Vite Dev مع تحول تلقائي ذكي إلى Supabase Edge Function
+ *   (functions/v1/super-admin/*) إذا استُضيفت الواجهة على استضافة ثابتة بدون Serverless API
  */
 
 import {
+  AdminActivationCodeRecord,
+  AdminCreateActivationCodesInput,
   AdminCreateTenantInput,
   AdminOverviewPayload,
   AdminPlatformSettingRecord,
@@ -20,7 +24,10 @@ import {
   SupabaseAuthUserSummary,
 } from '../../../shared/types/admin.types';
 
+import { getPublicCloudConfig as getSharedPublicCloudConfig } from '../../../shared/config/cloud.config';
+
 const TOKEN_STORAGE_KEY = 'systemat_super_admin_web_token';
+let resolvedWebBackendMode: 'api' | 'edge' | null = null;
 
 interface ApiResult<T> {
   success: boolean;
@@ -28,14 +35,60 @@ interface ApiResult<T> {
   error?: string;
 }
 
+export function isAdminSubdomain(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return (
+    host.startsWith('admin.') ||
+    host.startsWith('super-admin.') ||
+    host.startsWith('superadmin.') ||
+    host.includes('-admin.')
+  );
+}
+
+export function isAdminRouteLocation(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isAdminSubdomain()) return true;
+  const pathname = window.location.pathname.toLowerCase();
+  if (
+    pathname === '/super-admin' ||
+    pathname.startsWith('/super-admin/') ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/')
+  ) {
+    return true;
+  }
+  const hash = window.location.hash.toLowerCase();
+  if (hash.includes('super-admin') || hash.includes('admin')) {
+    return true;
+  }
+  return new URLSearchParams(window.location.search).get('admin') === '1';
+}
+
+export function getMainAppUrlFromSubdomain(): string | null {
+  if (typeof window === 'undefined' || !isAdminSubdomain()) return null;
+  const { protocol, hostname, port } = window.location;
+  const rootHost = hostname.replace(/^(admin|super-admin|superadmin)\./i, '');
+  if (!rootHost || rootHost === hostname) return null;
+  return `${protocol}//${rootHost}${port ? `:${port}` : ''}/`;
+}
+
+function getPublicCloudConfig(): { url: string; anonKey: string } {
+  const cfg = getSharedPublicCloudConfig();
+  return {
+    url: cfg.url,
+    anonKey: cfg.anonKey,
+  };
+}
+
 function isElectronAdminAvailable(): boolean {
   const w = typeof window !== 'undefined' ? (window as any) : null;
-  return Boolean(w?.electron?.adminGetEnvInfo);
+  return Boolean(w?.electron?.adminGetEnvInfo && !w?.electron?.isWebBridge);
 }
 
 function getStoredWebToken(): string {
   try {
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    return localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
   } catch {
     return '';
   }
@@ -43,34 +96,107 @@ function getStoredWebToken(): string {
 
 function setStoredWebToken(token: string | null): void {
   try {
-    if (token) sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-    else sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    if (token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
   } catch {
     // ignore storage errors
   }
 }
 
-async function webFetch<T>(endpoint: string, method: 'GET' | 'POST' = 'GET', body?: unknown): Promise<ApiResult<T> & { token?: string; session?: SuperAdminSession }> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = getStoredWebToken();
-  if (token) headers['X-Super-Admin-Token'] = token;
-
-  const res = await fetch(`/api/super-admin/${endpoint}`, {
+async function tryJsonFetch<T>(
+  url: string,
+  method: 'GET' | 'POST',
+  headers: Record<string, string>,
+  body?: unknown
+): Promise<{
+  okJson: boolean;
+  status: number;
+  json: (ApiResult<T> & { token?: string; session?: SuperAdminSession }) | null;
+}> {
+  const res = await fetch(url, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-
-  const json = await res.json().catch(() => ({ success: false, error: 'استجابة غير صالحة من الخادم' }));
-  if (!res.ok && json.success !== false) {
-    return { success: false, error: json.error || `HTTP ${res.status}` };
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    return { okJson: false, status: res.status, json: null };
   }
-  return json;
+  const json = await res.json().catch(() => null);
+  return { okJson: Boolean(json && typeof json === 'object'), status: res.status, json };
+}
+
+async function webFetch<T>(
+  endpoint: string,
+  method: 'GET' | 'POST' = 'GET',
+  body?: unknown
+): Promise<ApiResult<T> & { token?: string; session?: SuperAdminSession }> {
+  const token = getStoredWebToken();
+  const baseHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) baseHeaders['X-Super-Admin-Token'] = token;
+
+  const customApiBase = ((import.meta as any).env?.VITE_ADMIN_API_URL || '').trim().replace(/\/+$/, '');
+  const apiUrl = customApiBase
+    ? `${customApiBase}/${endpoint}`
+    : `/api/super-admin/${endpoint}`;
+
+  const cloud = getPublicCloudConfig();
+  const edgeUrl = `${cloud.url}/functions/v1/super-admin/${endpoint}`;
+  const edgeHeaders: Record<string, string> = {
+    ...baseHeaders,
+    apikey: cloud.anonKey,
+    Authorization: `Bearer ${cloud.anonKey}`,
+  };
+
+  // 1. المحاولة عبر /api/super-admin/* (Vercel Serverless أو Vite Dev Bridge)
+  if (resolvedWebBackendMode !== 'edge') {
+    try {
+      const primary = await tryJsonFetch<T>(apiUrl, method, baseHeaders, body);
+      if (primary.okJson && primary.json) {
+        resolvedWebBackendMode = 'api';
+        if (primary.status >= 400 && primary.json.success !== false) {
+          return { success: false, error: primary.json.error || `HTTP ${primary.status}` };
+        }
+        return primary.json;
+      }
+    } catch {
+      // fall through to edge fallback
+    }
+  }
+
+  // 2. التحول التلقائي إلى Supabase Edge Function عند غياب /api/super-admin (الاستضافة الثابتة)
+  try {
+    const fallback = await tryJsonFetch<T>(edgeUrl, method, edgeHeaders, body);
+    if (fallback.okJson && fallback.json) {
+      resolvedWebBackendMode = 'edge';
+      if (fallback.status >= 400 && fallback.json.success !== false) {
+        return { success: false, error: fallback.json.error || `HTTP ${fallback.status}` };
+      }
+      return fallback.json;
+    }
+  } catch {
+    // handled below
+  }
+
+  return {
+    success: false,
+    error:
+      'تعذر الاتصال بخادم لوحة الإدارة (/api/super-admin). تأكد من ضبط متغيرات البيئة في Vercel أو نشر دالة super-admin على Supabase.',
+  };
 }
 
 export const superAdminApi = {
   isDesktopMode(): boolean {
     return isElectronAdminAvailable();
+  },
+
+  isSubdomainMode(): boolean {
+    return isAdminSubdomain();
   },
 
   async getEnvInfo(): Promise<ApiResult<SuperAdminEnvInfo>> {
@@ -108,7 +234,9 @@ export const superAdminApi = {
     return webFetch<AdminOverviewPayload>('overview', 'GET');
   },
 
-  async createTenant(input: AdminCreateTenantInput): Promise<ApiResult<{ tenant: AdminTenantRecord; passwordUsed: string }>> {
+  async createTenant(
+    input: AdminCreateTenantInput
+  ): Promise<ApiResult<{ tenant: AdminTenantRecord; passwordUsed: string }>> {
     if (isElectronAdminAvailable()) return (window as any).electron.adminCreateTenant(input);
     return webFetch('tenants/create', 'POST', input);
   },
@@ -163,7 +291,11 @@ export const superAdminApi = {
     return webFetch('auth-users/list', 'GET');
   },
 
-  async createAuthUser(input: { email: string; password: string; fullName?: string }): Promise<ApiResult<SupabaseAuthUserSummary>> {
+  async createAuthUser(input: {
+    email: string;
+    password: string;
+    fullName?: string;
+  }): Promise<ApiResult<SupabaseAuthUserSummary>> {
     if (isElectronAdminAvailable()) return (window as any).electron.adminCreateAuthUser(input);
     return webFetch('auth-users/create', 'POST', input);
   },
@@ -193,7 +325,9 @@ export const superAdminApi = {
     return webFetch('admin-users/remove', 'POST', { email });
   },
 
-  async upsertPlatformSettings(entries: Array<{ key: string; value: unknown }>): Promise<ApiResult<AdminPlatformSettingRecord[]>> {
+  async upsertPlatformSettings(
+    entries: Array<{ key: string; value: unknown }>
+  ): Promise<ApiResult<AdminPlatformSettingRecord[]>> {
     if (isElectronAdminAvailable()) return (window as any).electron.adminUpsertPlatformSettings(entries);
     return webFetch('platform-settings/upsert', 'POST', { entries });
   },
@@ -201,6 +335,23 @@ export const superAdminApi = {
   async deletePlatformSetting(key: string): Promise<ApiResult<{ ok: boolean }>> {
     if (isElectronAdminAvailable()) return (window as any).electron.adminDeletePlatformSetting(key);
     return webFetch('platform-settings/delete', 'POST', { key });
+  },
+
+  async listActivationCodes(): Promise<ApiResult<AdminActivationCodeRecord[]>> {
+    if (isElectronAdminAvailable()) return (window as any).electron.adminListActivationCodes();
+    return webFetch<AdminActivationCodeRecord[]>('activation-codes/list', 'GET');
+  },
+
+  async createActivationCodes(
+    input: AdminCreateActivationCodesInput
+  ): Promise<ApiResult<AdminActivationCodeRecord[]>> {
+    if (isElectronAdminAvailable()) return (window as any).electron.adminCreateActivationCodes(input);
+    return webFetch<AdminActivationCodeRecord[]>('activation-codes/create', 'POST', input);
+  },
+
+  async revokeActivationCode(id: string): Promise<ApiResult<{ ok: boolean }>> {
+    if (isElectronAdminAvailable()) return (window as any).electron.adminRevokeActivationCode(id);
+    return webFetch<{ ok: boolean }>('activation-codes/revoke', 'POST', { id });
   },
 
   async getLocalOverview(): Promise<ApiResult<LocalMachineOverview>> {
@@ -224,7 +375,9 @@ export const superAdminApi = {
     return { success: false, error: 'يتطلب تطبيق سطح المكتب (Electron).' };
   },
 
-  async runLocalMaintenance(action: 'backup' | 'integrity' | 'sync_now' | 'sync_full_pull'): Promise<ApiResult<{ ok: boolean; message: string }>> {
+  async runLocalMaintenance(
+    action: 'backup' | 'integrity' | 'sync_now' | 'sync_full_pull'
+  ): Promise<ApiResult<{ ok: boolean; message: string }>> {
     if (isElectronAdminAvailable()) return (window as any).electron.adminRunLocalMaintenance(action);
     return { success: false, error: 'يتطلب تطبيق سطح المكتب (Electron).' };
   },

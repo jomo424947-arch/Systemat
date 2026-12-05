@@ -58,8 +58,9 @@ export class BackupService {
   async createBackup(destinationPath?: string, userId?: number): Promise<BackupResult> {
     const db = this.getDb();
 
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const fileName = `systemat_backup_${timestamp}.db`;
+    const nowIso = new Date().toISOString();
+    const timestamp = nowIso.replace(/[:.]/g, '-').slice(0, 23);
+    let fileName = `systemat_backup_${timestamp}.db`;
 
     const targetDir = destinationPath || this.getDefaultBackupDir();
 
@@ -68,7 +69,11 @@ export class BackupService {
       fs.mkdirSync(targetDir, { recursive: true });
     }
 
-    const fullPath = path.join(targetDir, fileName);
+    let fullPath = path.join(targetDir, fileName);
+    if (fs.existsSync(fullPath)) {
+      fileName = `systemat_backup_${timestamp}-${Math.random().toString(36).slice(2, 6)}.db`;
+      fullPath = path.join(targetDir, fileName);
+    }
 
     // SQLite VACUUM INTO: نسخة ذرية متكاملة
     db.exec(`VACUUM INTO '${fullPath.replace(/'/g, "''")}'`);

@@ -13,7 +13,7 @@
 import crypto from 'crypto';
 import type Database from 'better-sqlite3';
 import { getDatabase } from '../db/connection';
-import { ensureCloudSession, getCloudConfig } from '../cloud/supabase-client';
+import { ensureCloudSession, getCloudConfig, getSupabaseClient } from '../cloud/supabase-client';
 import { CloudLicenseService } from '../cloud/license.service';
 import {
   BusinessType,
@@ -22,6 +22,8 @@ import {
   SyncRunResult,
   SyncStatusSnapshot,
   SyncTableName,
+  TenantAccessCheckResult,
+  TenantRevocationReason,
 } from '../../shared/types/systemat.types';
 import {
   SYNC_SCHEMA_MAP,
@@ -34,6 +36,11 @@ import {
 
 type StatusListener = (status: SyncStatusSnapshot) => void;
 
+interface RevocationHooks {
+  verifyAccess: () => Promise<TenantAccessCheckResult>;
+  onRevoked: (reason: TenantRevocationReason, message?: string) => Promise<unknown>;
+}
+
 export class SyncEngineService {
   private db?: Database.Database;
   private isSyncing = false;
@@ -42,9 +49,34 @@ export class SyncEngineService {
   private lastError: string | null = null;
   private lastOnline = false;
   private listeners = new Set<StatusListener>();
+  private revocationHooks: RevocationHooks | null = null;
+  private realtimeChannel: any = null;
+  private realtimeTenantId: string | null = null;
 
   constructor(db?: Database.Database) {
     this.db = db;
+  }
+
+  setRevocationHooks(hooks: RevocationHooks): void {
+    this.revocationHooks = hooks;
+  }
+
+  private async handlePotentialRevocationError(errorCode?: string, message?: string): Promise<boolean> {
+    if (!errorCode || !this.revocationHooks) return false;
+    const code = String(errorCode).toUpperCase();
+    if (code === 'TENANT_SUSPENDED') {
+      await this.revocationHooks.onRevoked('ACCOUNT_SUSPENDED', message);
+      return true;
+    }
+    if (code === 'TENANT_NOT_FOUND') {
+      await this.revocationHooks.onRevoked('ACCOUNT_DELETED', message);
+      return true;
+    }
+    if (code === 'DEVICE_REVOKED') {
+      await this.revocationHooks.onRevoked('DEVICE_REVOKED', message);
+      return true;
+    }
+    return false;
   }
 
   private getDb(): Database.Database {
@@ -349,6 +381,13 @@ export class SyncEngineService {
     }
 
     const sessionInfo = await ensureCloudSession(db);
+    if (sessionInfo.revoked && this.revocationHooks) {
+      await this.revocationHooks.onRevoked(
+        sessionInfo.revokedReason || 'ACCOUNT_BANNED',
+        sessionInfo.revokedMessage
+      );
+      return { success: false, pushedCount: 0, failedCount: 0, error: sessionInfo.revokedMessage };
+    }
     if (!sessionInfo.client || !sessionInfo.authenticated) {
       this.lastOnline = false;
       this.lastError = 'العمل في الوضع الأوفلاين — التعديلات محفوظة محلياً';
@@ -397,6 +436,7 @@ export class SyncEngineService {
 
         if (data?.error) {
           this.lastError = data.message || data.error;
+          await this.handlePotentialRevocationError(data.error, data.message);
           return {
             success: false,
             pushedCount: totalPushed,
@@ -483,6 +523,13 @@ export class SyncEngineService {
 
     const db = this.getDb();
     const sessionInfo = await ensureCloudSession(db);
+    if (sessionInfo.revoked && this.revocationHooks) {
+      await this.revocationHooks.onRevoked(
+        sessionInfo.revokedReason || 'ACCOUNT_BANNED',
+        sessionInfo.revokedMessage
+      );
+      return { success: false, pulledCount: 0, error: sessionInfo.revokedMessage };
+    }
     if (!sessionInfo.client || !sessionInfo.authenticated) {
       this.lastOnline = false;
       return { success: false, pulledCount: 0, error: 'الوضع الأوفلاين نشط' };
@@ -511,6 +558,9 @@ export class SyncEngineService {
         if (error || !data || data.error) {
           const msg = data?.message || error?.message || 'فشل سحب التحديثات السحابية';
           this.lastError = msg;
+          if (data?.error) {
+            await this.handlePotentialRevocationError(data.error, data.message);
+          }
           return { success: false, pulledCount: appliedCount, error: msg };
         }
 
@@ -618,6 +668,22 @@ export class SyncEngineService {
     this.emitStatus();
 
     try {
+      // فحص الحظر / الحذف الفوري قبل أي مزامنة
+      if (this.revocationHooks) {
+        const access = await this.revocationHooks.verifyAccess();
+        if (!access.allowed) {
+          this.lastOnline = true;
+          this.lastError = access.message || 'تم حظر أو حذف الحساب';
+          return {
+            success: false,
+            pushedCount: 0,
+            pulledCount: 0,
+            failedCount: 0,
+            error: this.lastError,
+          };
+        }
+      }
+
       const pushRes = await this.pushPendingChanges();
       const pullRes = await this.pullRemoteChanges(Boolean(options?.fullPull));
 
@@ -638,7 +704,7 @@ export class SyncEngineService {
   /**
    * جدولة مزامنة سريعة بعد التعديلات المحلية (Debounced)
    */
-  scheduleDebouncedSync(delayMs: number = 3500): void {
+  scheduleDebouncedSync(delayMs: number = 1500): void {
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
     }
@@ -651,12 +717,100 @@ export class SyncEngineService {
   }
 
   /**
-   * تشغيل عامل المزامنة الدوري بالخلفية
+   * الاستماع اللحظي عبر Supabase Realtime لحظر المتجر أو تعديل الأجهزة أو وصول بيانات من أجهزة أخرى
    */
-  startBackgroundWorker(intervalMs: number = 45000): void {
+  startRealtimeWatch(tenantId?: string | null): void {
+    const targetId = (tenantId || this.getTenantId() || '').trim();
+    if (!targetId) return;
+    if (this.realtimeChannel && this.realtimeTenantId === targetId) return;
+
+    this.stopRealtimeWatch();
+
+    const client = getSupabaseClient();
+    if (!client || typeof globalThis.WebSocket === 'undefined') return;
+
+    try {
+      const db = this.getDb();
+      const machineId = new CloudLicenseService(db).getMachineId();
+      this.realtimeTenantId = targetId;
+
+      const channel = client
+        .channel(`systemat-tenant-live-${targetId}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'tenants', filter: `id=eq.${targetId}` },
+          async (payload: any) => {
+            const row = payload?.new;
+            if (payload?.eventType === 'DELETE' || row?.deleted_at || row?.subscription_status === 'suspended') {
+              if (this.revocationHooks) {
+                const reason: TenantRevocationReason =
+                  payload?.eventType === 'DELETE' || row?.deleted_at ? 'ACCOUNT_DELETED' : 'ACCOUNT_SUSPENDED';
+                await this.revocationHooks.onRevoked(reason);
+              }
+            } else if (this.revocationHooks) {
+              await this.revocationHooks.verifyAccess().catch(() => {});
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'tenant_devices', filter: `tenant_id=eq.${targetId}` },
+          async (payload: any) => {
+            const row = payload?.new;
+            if (row && row.machine_id === machineId && row.is_active === false) {
+              if (this.revocationHooks) {
+                await this.revocationHooks.onRevoked('DEVICE_REVOKED');
+              }
+            } else if (this.revocationHooks) {
+              await this.revocationHooks.verifyAccess().catch(() => {});
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'sync_events', filter: `tenant_id=eq.${targetId}` },
+          (payload: any) => {
+            const evMachine = payload?.new?.machine_id;
+            if (evMachine && evMachine !== machineId) {
+              this.scheduleDebouncedSync(500);
+            }
+          }
+        )
+        .subscribe();
+
+      this.realtimeChannel = channel;
+    } catch {
+      // fallback polling handles updates silently
+    }
+  }
+
+  stopRealtimeWatch(): void {
+    if (this.realtimeChannel) {
+      try {
+        const client = getSupabaseClient();
+        client?.removeChannel(this.realtimeChannel);
+      } catch {
+        // ignore
+      }
+      this.realtimeChannel = null;
+      this.realtimeTenantId = null;
+    }
+  }
+
+  /**
+   * تشغيل عامل المزامنة والفحص الدوري السريع بالخلفية (كل 15 ثانية + Realtime لحظي)
+   */
+  startBackgroundWorker(intervalMs: number = 15000): void {
+    const tid = this.getTenantId();
+    if (tid) this.startRealtimeWatch(tid);
+
     if (this.workerTimer) return;
     this.workerTimer = setInterval(() => {
-      if (this.getTenantId()) {
+      const currentTid = this.getTenantId();
+      if (currentTid) {
+        if (this.realtimeTenantId !== currentTid) {
+          this.startRealtimeWatch(currentTid);
+        }
         this.syncNow().catch(() => {
           // صامت عند الأوفلاين
         });
@@ -673,6 +827,7 @@ export class SyncEngineService {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
+    this.stopRealtimeWatch();
   }
 }
 

@@ -8,6 +8,7 @@ import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../../shared/constants/ipc-channels';
 import { superAdminService } from '../../services/super-admin.service';
 import {
+  AdminCreateActivationCodesInput,
   AdminCreateTenantInput,
   AdminUpdateTenantInput,
   SuperAdminLoginInput,
@@ -222,6 +223,32 @@ export function registerSuperAdminIpcHandlers(): void {
       return { success: true, data };
     } catch (err: any) {
       return { success: false, error: err?.message || 'فشل حذف الإعداد' };
+    }
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.ADMIN_LIST_ACTIVATION_CODES,
+    wrap(() => superAdminService.listActivationCodes())
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.ADMIN_CREATE_ACTIVATION_CODES,
+    async (_event, input: AdminCreateActivationCodesInput) => {
+      try {
+        const data = await superAdminService.createActivationCodes(input);
+        return { success: true, data };
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'فشل توليد أكواد التفعيل' };
+      }
+    }
+  );
+
+  ipcMain.handle(IPC_CHANNELS.ADMIN_REVOKE_ACTIVATION_CODE, async (_event, id: string) => {
+    try {
+      const data = await superAdminService.revokeActivationCode(id);
+      return { success: true, data };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'فشل إلغاء كود التفعيل' };
     }
   });
 

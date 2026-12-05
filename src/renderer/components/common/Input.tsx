@@ -9,12 +9,15 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ label, error, icon, prefix, actionButton, className = '', ...props }, ref) => {
+  ({ label, error, icon, prefix, actionButton, className = '', id, ...props }, ref) => {
+    const generatedId = React.useId();
+    const inputId = id || generatedId;
     const displayIcon = icon || prefix;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
         {label && (
           <label
+            htmlFor={inputId}
             style={{
               fontSize: 'var(--font-caption)',
               fontWeight: 600,
@@ -41,6 +44,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
           <input
+            id={inputId}
             ref={ref}
             className={`in ${error ? 'animate-shake' : ''} ${className}`}
             {...props}

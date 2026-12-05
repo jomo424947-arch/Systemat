@@ -111,8 +111,17 @@ export function PosScreen(): React.ReactElement {
   // الاستماع لاختصارات لوحة المفاتيح المخصصة لشاشة البيع
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // تجنب تشويش الاختصارات عند فتح المودالات
-      if (isPaymentOpen || isHeldModalOpen || showClearConfirm) return;
+      // تجنب تشويش الاختصارات عند فتح أي نافذة منبثقة (الدفع / التعليق / العميل / الفاتورة / التفويض)
+      if (
+        isPaymentOpen ||
+        isHeldModalOpen ||
+        showClearConfirm ||
+        isCustomerModalOpen ||
+        Boolean(previewSale) ||
+        pendingHighDiscount !== null
+      ) {
+        return;
+      }
 
       const currentCart = cartRef.current;
       if (e.key === 'F4') {
@@ -139,7 +148,15 @@ export function PosScreen(): React.ReactElement {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPaymentOpen, isHeldModalOpen, showClearConfirm, handleHoldSale]);
+  }, [
+    isPaymentOpen,
+    isHeldModalOpen,
+    showClearConfirm,
+    isCustomerModalOpen,
+    previewSale,
+    pendingHighDiscount,
+    handleHoldSale,
+  ]);
 
   const handleApplyDiscount = () => {
     const val = parseFloat(customDiscountStr) || 0;

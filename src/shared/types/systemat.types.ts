@@ -176,6 +176,34 @@ export interface GoogleVerifyResult {
   error?: string;
 }
 
+export interface ActivationCodeInspectResult {
+  success: boolean;
+  valid?: boolean;
+  mode?: 'new_code' | 'existing_tenant';
+  code?: string;
+  business_type?: BusinessType | null;
+  plan_name?: string;
+  duration_days?: number;
+  max_devices?: number;
+  store_name?: string;
+  subscription_status?: SubscriptionStatus;
+  error?: string;
+}
+
+export interface ActivationCodeAuthInput {
+  code: string;
+  pin: string;
+  ownerName?: string;
+  storeName?: string;
+  storePhone?: string;
+  storeAddress?: string;
+  storeLogo?: string;
+  currency?: string;
+  businessType?: BusinessType;
+  language?: AppLanguage;
+  theme?: AppTheme;
+}
+
 export interface StoreAuthResult {
   success: boolean;
   tenant?: TenantProfile;
@@ -271,4 +299,26 @@ export interface SyncRunResult {
   failedCount: number;
   serverTime?: string;
   error?: string;
+}
+
+export type TenantRevocationReason =
+  | 'ACCOUNT_SUSPENDED'
+  | 'ACCOUNT_BANNED'
+  | 'ACCOUNT_DELETED'
+  | 'DEVICE_REVOKED';
+
+export interface TenantRevokedEvent {
+  reason: TenantRevocationReason;
+  message: string;
+  tenantId: string | null;
+  storeName: string | null;
+  wipedAt: string;
+}
+
+export interface TenantAccessCheckResult {
+  allowed: boolean;
+  offline?: boolean;
+  wiped?: boolean;
+  reason?: TenantRevocationReason;
+  message?: string;
 }

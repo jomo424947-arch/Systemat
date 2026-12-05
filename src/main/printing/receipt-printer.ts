@@ -322,7 +322,7 @@ export class ReceiptPrinter {
       </head>
       <body>
         <div class="header">
-          ${safeLogo ? `<div style="text-align: center; margin-bottom: 6px;"><img src="${safeLogo}" style="width: 54px; height: 54px; border-radius: 10px; object-fit: contain; border: 1px solid #CBD5E1;" /></div>` : ''}
+          ${safeLogo ? `<div style="text-align: center; margin-bottom: 6px;"><img src="${escapeHtml(safeLogo)}" style="width: 54px; height: 54px; border-radius: 10px; object-fit: contain; border: 1px solid #CBD5E1;" /></div>` : ''}
           <div class="store-name">${escapeHtml(cfg.storeName)}</div>
           ${cfg.storeAddress ? `<div class="store-info">${escapeHtml(cfg.storeAddress)}</div>` : ''}
           ${cfg.storePhone ? `<div class="store-info"><span>هاتف:</span> <span class="ltr-text" style="font-weight: 700;">${escapeHtml(cfg.storePhone)}</span></div>` : ''}
@@ -476,7 +476,7 @@ export class ReceiptPrinter {
       </head>
       <body>
         <div class="center sec">
-          ${safeLogo ? `<div style="margin-bottom:5px"><img src="${safeLogo}" style="width:50px;height:50px;object-fit:contain;border-radius:8px;border:1px solid #CBD5E1"/></div>` : ''}
+          ${safeLogo ? `<div style="margin-bottom:5px"><img src="${escapeHtml(safeLogo)}" style="width:50px;height:50px;object-fit:contain;border-radius:8px;border:1px solid #CBD5E1"/></div>` : ''}
           <div style="font-size:17px;font-weight:900">${escapeHtml(cfg.storeName)}</div>
           ${cfg.repairHeader ? `<div style="font-size:10.5px">${escapeHtml(cfg.repairHeader)}</div>` : ''}
           ${cfg.storePhone ? `<div style="font-size:10.5px;direction:ltr">${escapeHtml(cfg.storePhone)}</div>` : ''}

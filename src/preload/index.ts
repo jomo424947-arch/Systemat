@@ -26,6 +26,8 @@ import {
   DeviceSerialStatus,
 } from '../shared/types/serials.types';
 import {
+  ActivationCodeAuthInput,
+  ActivationCodeInspectResult,
   AppLanguage,
   AppTheme,
   CloudLoginInput,
@@ -33,8 +35,10 @@ import {
   GoogleVerifyResult,
   RegisterStoreInput,
   SyncStatusSnapshot,
+  TenantRevokedEvent,
 } from '../shared/types/systemat.types';
 import {
+  AdminCreateActivationCodesInput,
   AdminCreateTenantInput,
   AdminUpdateTenantInput,
   SuperAdminLoginInput,
@@ -500,6 +504,10 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.TENANT_GOOGLE_AUTH, input),
   cancelGoogleAuth: () =>
     ipcRenderer.invoke(IPC_CHANNELS.TENANT_GOOGLE_CANCEL),
+  inspectActivationCode: (code: string): Promise<ActivationCodeInspectResult> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_INSPECT_ACTIVATION_CODE, code),
+  activateWithCode: (input: ActivationCodeAuthInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_ACTIVATE_WITH_CODE, input),
   refreshTenantProfile: () =>
     ipcRenderer.invoke(IPC_CHANNELS.TENANT_REFRESH_PROFILE),
   updateTenantPreferences: (prefs: { language?: AppLanguage; theme?: AppTheme }) =>
@@ -514,11 +522,22 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.SYNC_NOW),
   syncFullPull: () =>
     ipcRenderer.invoke(IPC_CHANNELS.SYNC_FULL_PULL),
+  verifyTenantAccess: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.TENANT_VERIFY_ACCESS),
+  notifyNetworkOnline: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.SYNC_NETWORK_ONLINE),
   onSyncStatusChanged: (callback: (status: SyncStatusSnapshot) => void) => {
     const handler = (_event: unknown, data: SyncStatusSnapshot) => callback(data);
     ipcRenderer.on('sync:status-changed', handler);
     return () => {
       ipcRenderer.removeListener('sync:status-changed', handler);
+    };
+  },
+  onTenantRevoked: (callback: (event: TenantRevokedEvent) => void) => {
+    const handler = (_event: unknown, data: TenantRevokedEvent) => callback(data);
+    ipcRenderer.on('tenant:revoked', handler);
+    return () => {
+      ipcRenderer.removeListener('tenant:revoked', handler);
     };
   },
 
@@ -564,6 +583,12 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.ADMIN_UPSERT_PLATFORM_SETTINGS, entries),
   adminDeletePlatformSetting: (key: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.ADMIN_DELETE_PLATFORM_SETTING, key),
+  adminListActivationCodes: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LIST_ACTIVATION_CODES),
+  adminCreateActivationCodes: (input: AdminCreateActivationCodesInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_CREATE_ACTIVATION_CODES, input),
+  adminRevokeActivationCode: (id: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.ADMIN_REVOKE_ACTIVATION_CODE, id),
   adminGetLocalOverview: () => ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOCAL_OVERVIEW),
   adminUpdateLocalSetting: (key: string, value: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.ADMIN_LOCAL_UPDATE_SETTING, { key, value }),

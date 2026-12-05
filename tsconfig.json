@@ -24,6 +24,5 @@
       "@shared/*": ["src/shared/*"]
     }
   },
-  "include": ["src", "tests"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "include": ["src", "tests", "scripts/super-admin-core.ts", "scripts/google-oauth-core.ts", "scripts/activation-code-core.ts"]
 }

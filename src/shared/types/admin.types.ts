@@ -99,6 +99,31 @@ export interface AdminUserRecord {
   created_at: string;
 }
 
+export interface AdminActivationCodeRecord {
+  id: string;
+  code: string;
+  business_type: BusinessType | null;
+  plan_name: string;
+  duration_days: number;
+  max_devices: number;
+  status: 'unused' | 'redeemed' | 'revoked';
+  note: string | null;
+  redeemed_tenant_id: string | null;
+  redeemed_at: string | null;
+  expires_at: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface AdminCreateActivationCodesInput {
+  count?: number;
+  business_type?: BusinessType | null;
+  plan_name?: string;
+  duration_days?: number;
+  max_devices?: number;
+  note?: string;
+}
+
 export interface AdminSyncEventRecord {
   tenant_id: string;
   op_id: string;

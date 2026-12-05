@@ -8,18 +8,29 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { getBusinessConfig } from '../../shared/modules/business-registry';
 import {
+  getPublicCloudConfig as getSharedPublicCloudConfig,
+  normalizeActivationCode,
+} from '../../shared/config/cloud.config';
+import {
+  ActivationCodeAuthInput,
+  ActivationCodeInspectResult,
   BusinessType,
+  GoogleAuthInput,
+  GoogleVerifyResult,
   RegisterStoreInput,
+  StoreAuthResult,
   SyncStatusSnapshot,
+  TenantAccessCheckResult,
   TenantProfile,
+  TenantRevocationReason,
+  TenantRevokedEvent,
 } from '../../shared/types/systemat.types';
 import { SafeUser } from '../../shared/types/users.types';
-
-declare const __SYSTEMAT_PUBLIC_CLOUD__: { url: string; anonKey: string } | undefined;
 
 const ACTIVE_KEY = 'systemat_web_active_tenant_v1';
 const TENANT_PREFIX = 'systemat_web_store_v1_';
 const MACHINE_ID_KEY = 'systemat_web_machine_id_v1';
+const PENDING_OAUTH_KEY = 'systemat_web_pending_oauth_v1';
 
 interface StoredWebUser extends SafeUser {
   password?: string;
@@ -66,12 +77,19 @@ interface WebTenantStore {
 
 let cachedSupabase: SupabaseClient | null = null;
 
-function getPublicCloudConfig(): { url: string; anonKey: string } {
-  const injected = typeof __SYSTEMAT_PUBLIC_CLOUD__ !== 'undefined' ? __SYSTEMAT_PUBLIC_CLOUD__ : undefined;
-  return {
-    url: injected?.url || 'https://juhhqychhdhxonmvkvpt.supabase.co',
-    anonKey: injected?.anonKey || 'sb_publishable_t1HPhjfv2bE90mV4VTedVw_XGuoM0qk',
-  };
+function getPublicCloudConfig() {
+  return getSharedPublicCloudConfig();
+}
+
+function getAuthApiBase(): string {
+  const cfg = getPublicCloudConfig();
+  if (typeof window !== 'undefined') {
+    const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
+    if (!isNative && (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
+      return window.location.origin;
+    }
+  }
+  return cfg.authApiBase || cfg.appUrl || '';
 }
 
 function getWebSupabase(): SupabaseClient | null {
@@ -80,6 +98,7 @@ function getWebSupabase(): SupabaseClient | null {
   if (!cfg.url || !cfg.anonKey) return null;
   cachedSupabase = createClient(cfg.url, cfg.anonKey, {
     auth: {
+      flowType: 'pkce',
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: false,
@@ -294,6 +313,269 @@ function mapCloudRecordTenant(raw: any, fallbackBusiness: BusinessType): TenantP
 export function createWebElectronBridge(): Record<string, any> {
   const lockListeners = new Set<(s: { isLocked: boolean }) => void>();
   const syncListeners = new Set<(s: SyncStatusSnapshot) => void>();
+  const revokedListeners = new Set<(e: TenantRevokedEvent) => void>();
+  let realtimeChannel: any = null;
+  let realtimeTenantId: string | null = null;
+  let bgInterval: ReturnType<typeof setInterval> | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let isWiping = false;
+
+  const isNetworkErr = (err: unknown): boolean => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    const msg = String((err as any)?.message || err || '').toLowerCase();
+    return (
+      msg.includes('failed to fetch') ||
+      msg.includes('fetch failed') ||
+      msg.includes('network') ||
+      msg.includes('offline') ||
+      msg.includes('timeout') ||
+      msg.includes('aborted')
+    );
+  };
+
+  const stopWebRealtime = () => {
+    if (realtimeChannel) {
+      try {
+        const sb = getWebSupabase();
+        sb?.removeChannel(realtimeChannel);
+      } catch {
+        // ignore
+      }
+      realtimeChannel = null;
+      realtimeTenantId = null;
+    }
+  };
+
+  const wipeWebTenantPermanently = async (
+    reason: TenantRevocationReason,
+    message?: string
+  ): Promise<TenantRevokedEvent> => {
+    const store = readStore();
+    const tenantId = store?.tenant.id || getActiveTenantId();
+    const storeName = store?.tenant.store_name || null;
+    const defaultMessages: Record<TenantRevocationReason, string> = {
+      ACCOUNT_SUSPENDED: 'تم حظر وإيقاف هذا الحساب من قبل إدارة سيستمات. تم حذف البيانات المحلية من هذا الجهاز فوراً.',
+      ACCOUNT_BANNED: 'تم حظر حسابك من قبل إدارة سيستمات. تم حذف البيانات المحلية من هذا الجهاز فوراً.',
+      ACCOUNT_DELETED: 'تم حذف هذا الحساب نهائياً من قبل إدارة سيستمات. تم مسح البيانات المحلية من هذا الجهاز.',
+      DEVICE_REVOKED: 'تم إيقاف وحظر هذا الجهاز من قبل إدارة سيستمات. تم مسح بيانات المتجر من هذا الجهاز.',
+    };
+    const ev: TenantRevokedEvent = {
+      reason,
+      message: message || defaultMessages[reason],
+      tenantId,
+      storeName,
+      wipedAt: new Date().toISOString(),
+    };
+
+    if (isWiping) return ev;
+    isWiping = true;
+    try {
+      stopWebRealtime();
+      if (bgInterval) {
+        clearInterval(bgInterval);
+        bgInterval = null;
+      }
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+
+      const sb = getWebSupabase();
+      if (sb) {
+        await sb.auth.signOut().catch(() => {});
+      }
+
+      try {
+        if (tenantId) localStorage.removeItem(`${TENANT_PREFIX}${tenantId}`);
+        // مسح أي متجر مخزن محلياً على هذا المتصفح لنفس الحساب
+        localStorage.removeItem(ACTIVE_KEY);
+      } catch {
+        // ignore
+      }
+
+      emitSync();
+      revokedListeners.forEach((cb) => {
+        try {
+          cb(ev);
+        } catch {
+          // ignore
+        }
+      });
+      return ev;
+    } finally {
+      isWiping = false;
+    }
+  };
+
+  const verifyWebTenantAccess = async (): Promise<TenantAccessCheckResult> => {
+    const store = readStore();
+    if (!store || !store.tenant.is_cloud_linked) {
+      return { allowed: true, offline: true };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { allowed: true, offline: true };
+    }
+    const sb = getWebSupabase();
+    if (!sb) return { allowed: true, offline: true };
+
+    const tenantId = store.tenant.id;
+    const machineId = getWebMachineId();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId);
+
+    // 1. فحص فوري عبر دالة systemat_check_tenant_access
+    if (isUuid) {
+      try {
+        const { data: chk, error: chkErr } = await sb.rpc('systemat_check_tenant_access', {
+          p_tenant_id: tenantId,
+          p_machine_id: machineId,
+        });
+        if (chkErr) {
+          if (isNetworkErr(chkErr)) return { allowed: true, offline: true };
+        } else if (chk && typeof chk === 'object') {
+          if (chk.action === 'wipe' || chk.allowed === false) {
+            const reason: TenantRevocationReason =
+              chk.reason === 'ACCOUNT_BANNED' ||
+              chk.reason === 'ACCOUNT_DELETED' ||
+              chk.reason === 'DEVICE_REVOKED'
+                ? chk.reason
+                : 'ACCOUNT_SUSPENDED';
+            const ev = await wipeWebTenantPermanently(reason, chk.message);
+            return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+          }
+          if (chk.allowed === true) {
+            store.tenant.subscription_status = chk.subscription_status || store.tenant.subscription_status;
+            if (Array.isArray(chk.enabled_modules)) store.tenant.enabled_modules = chk.enabled_modules;
+            writeStore(store);
+            return { allowed: true, offline: false };
+          }
+        }
+      } catch (err) {
+        if (isNetworkErr(err)) return { allowed: true, offline: true };
+      }
+    }
+
+    // 2. طبقة فحص احتياطية تعمل على السكيما الحالية مباشرة
+    try {
+      const userRes = await sb.auth.getUser();
+      if (userRes.error) {
+        if (isNetworkErr(userRes.error)) return { allowed: true, offline: true };
+        const msg = (userRes.error.message || '').toLowerCase();
+        if (msg.includes('banned') || msg.includes('user_banned')) {
+          const ev = await wipeWebTenantPermanently('ACCOUNT_BANNED');
+          return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+        }
+        if (msg.includes('user from sub claim') || msg.includes('user_not_found') || msg.includes('does not exist')) {
+          const ev = await wipeWebTenantPermanently('ACCOUNT_DELETED');
+          return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+        }
+      }
+
+      if (userRes.data?.user && isUuid) {
+        const { data: tRow, error: tErr } = await sb
+          .from('tenants')
+          .select('id, subscription_status, deleted_at')
+          .eq('id', tenantId)
+          .maybeSingle();
+
+        if (!tErr) {
+          if (!tRow || tRow.deleted_at) {
+            const ev = await wipeWebTenantPermanently('ACCOUNT_DELETED');
+            return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+          }
+          if (tRow.subscription_status === 'suspended') {
+            const ev = await wipeWebTenantPermanently('ACCOUNT_SUSPENDED');
+            return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+          }
+        }
+
+        const { data: dRow, error: dErr } = await sb
+          .from('tenant_devices')
+          .select('is_active')
+          .eq('tenant_id', tenantId)
+          .eq('machine_id', machineId)
+          .maybeSingle();
+
+        if (!dErr && dRow && dRow.is_active === false) {
+          const ev = await wipeWebTenantPermanently('DEVICE_REVOKED');
+          return { allowed: false, wiped: true, reason: ev.reason, message: ev.message };
+        }
+      }
+      return { allowed: true, offline: false };
+    } catch (err) {
+      if (isNetworkErr(err)) return { allowed: true, offline: true };
+      return { allowed: true, offline: true };
+    }
+  };
+
+  const startWebRealtime = (tenantId?: string | null) => {
+    const store = readStore();
+    const tid = (tenantId || store?.tenant.id || '').trim();
+    if (!tid || !store?.tenant.is_cloud_linked) return;
+    if (realtimeChannel && realtimeTenantId === tid) return;
+    stopWebRealtime();
+
+    const sb = getWebSupabase();
+    if (!sb) return;
+    const machineId = getWebMachineId();
+    realtimeTenantId = tid;
+
+    try {
+      realtimeChannel = sb
+        .channel(`systemat-web-live-${tid}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'tenants', filter: `id=eq.${tid}` },
+          async (payload: any) => {
+            const row = payload?.new;
+            if (payload?.eventType === 'DELETE' || row?.deleted_at || row?.subscription_status === 'suspended') {
+              await wipeWebTenantPermanently(
+                payload?.eventType === 'DELETE' || row?.deleted_at ? 'ACCOUNT_DELETED' : 'ACCOUNT_SUSPENDED'
+              );
+            } else {
+              await verifyWebTenantAccess().catch(() => {});
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'tenant_devices', filter: `tenant_id=eq.${tid}` },
+          async (payload: any) => {
+            const row = payload?.new;
+            if (row && row.machine_id === machineId && row.is_active === false) {
+              await wipeWebTenantPermanently('DEVICE_REVOKED');
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'sync_events', filter: `tenant_id=eq.${tid}` },
+          (payload: any) => {
+            if (payload?.new?.machine_id && payload.new.machine_id !== machineId) {
+              syncWithCloud(false).catch(() => {});
+            }
+          }
+        )
+        .subscribe();
+    } catch {
+      // ignore realtime fallback
+    }
+  };
+
+  const ensureWebBackgroundSync = () => {
+    const store = readStore();
+    if (store?.tenant.is_cloud_linked) {
+      startWebRealtime(store.tenant.id);
+    }
+    if (!bgInterval) {
+      bgInterval = setInterval(() => {
+        const s = readStore();
+        if (s?.tenant.is_cloud_linked && (typeof navigator === 'undefined' || navigator.onLine)) {
+          startWebRealtime(s.tenant.id);
+          syncWithCloud(false).catch(() => {});
+        }
+      }, 15000);
+    }
+  };
 
   const buildSyncSnapshot = (): SyncStatusSnapshot => {
     const store = readStore();
@@ -324,6 +606,13 @@ export function createWebElectronBridge(): Record<string, any> {
   const saveAndSync = (store: WebTenantStore) => {
     writeStore(store);
     emitSync();
+    if (store.tenant.is_cloud_linked && store.pendingOps.length > 0) {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        syncWithCloud(false).catch(() => {});
+      }, 1500);
+    }
   };
 
   const pullCloudIntoStore = async (store: WebTenantStore, fullPull = false) => {
@@ -335,9 +624,17 @@ export function createWebElectronBridge(): Record<string, any> {
       p_tables: null,
       p_limit: 400,
     });
-    if (error || !data?.tables) return { success: false, pulledCount: 0, error: error?.message };
+    if (data?.error === 'TENANT_SUSPENDED') {
+      await wipeWebTenantPermanently('ACCOUNT_SUSPENDED', data.message);
+      return { success: false, pulledCount: 0, error: data.message };
+    }
+    if (data?.error === 'TENANT_NOT_FOUND') {
+      await wipeWebTenantPermanently('ACCOUNT_DELETED', data.message);
+      return { success: false, pulledCount: 0, error: data.message };
+    }
+    const tables = (data?.changes || data?.tables) as Record<string, any[]> | undefined;
+    if (error || !tables) return { success: false, pulledCount: 0, error: error?.message || data?.message };
 
-    const tables = data.tables as Record<string, any[]>;
     let pulledCount = 0;
 
     if (Array.isArray(tables.categories) && tables.categories.length > 0) {
@@ -431,12 +728,15 @@ export function createWebElectronBridge(): Record<string, any> {
     }
     if (Array.isArray(tables.store_settings)) {
       for (const s of tables.store_settings) {
-        if (s.key && s.value != null) store.settings[s.key] = String(s.value);
+        const k = s.setting_key || s.key;
+        const v = s.setting_value ?? s.value;
+        if (k && v != null) store.settings[k] = String(v);
       }
     }
 
     store.lastPulledAt = data.server_time || new Date().toISOString();
-    saveAndSync(store);
+    writeStore(store);
+    emitSync();
     return { success: true, pulledCount };
   };
 
@@ -447,24 +747,54 @@ export function createWebElectronBridge(): Record<string, any> {
     if (!sb || !store.tenant.is_cloud_linked) {
       return { success: true, pushedCount: 0, pulledCount: 0 };
     }
+
+    // التحقق الفوري من حالة الحظر أو الحذف قبل المزامنة
+    const access = await verifyWebTenantAccess();
+    if (!access.allowed) {
+      return { success: false, pushedCount: 0, pulledCount: 0, error: access.message };
+    }
+
     let pushedCount = 0;
     if (store.pendingOps.length > 0) {
       const batch = store.pendingOps.slice(0, 50);
-      const { error } = await sb.rpc('systemat_sync_push', {
+      const formattedOps = batch.map((op) => ({
+        op_id: op.op_id,
+        table_name: op.table_name,
+        record_uuid: op.record_uuid,
+        operation: op.operation,
+        payload: op.payload,
+        client_updated_at: new Date().toISOString(),
+      }));
+      const { data: pushData, error } = await sb.rpc('systemat_sync_push', {
         p_tenant_id: store.tenant.id,
-        p_device_id: getWebMachineId(),
-        p_operations: batch,
+        p_machine_id: getWebMachineId(),
+        p_ops: formattedOps,
       });
-      if (!error) {
-        store.pendingOps = store.pendingOps.slice(batch.length);
-        pushedCount = batch.length;
-        store.lastSyncedAt = new Date().toISOString();
+      if (pushData?.error === 'TENANT_SUSPENDED') {
+        await wipeWebTenantPermanently('ACCOUNT_SUSPENDED', pushData.message);
+        return { success: false, pushedCount: 0, pulledCount: 0, error: pushData.message };
+      }
+      if (pushData?.error === 'TENANT_NOT_FOUND') {
+        await wipeWebTenantPermanently('ACCOUNT_DELETED', pushData.message);
+        return { success: false, pushedCount: 0, pulledCount: 0, error: pushData.message };
+      }
+      if (!error && !pushData?.error) {
+        const syncedSet = new Set<string>(Array.isArray(pushData?.synced_op_ids) ? pushData.synced_op_ids : []);
+        store.pendingOps =
+          syncedSet.size > 0
+            ? store.pendingOps.filter((op) => !syncedSet.has(op.op_id))
+            : store.pendingOps.slice(batch.length);
+        pushedCount = syncedSet.size || batch.length;
+        store.lastSyncedAt = pushData?.server_time || new Date().toISOString();
       }
     }
     const pullRes = await pullCloudIntoStore(store, fullPull);
-    saveAndSync(store);
+    writeStore(store);
+    emitSync();
     return { success: true, pushedCount, pulledCount: pullRes.pulledCount || 0 };
   };
+
+  ensureWebBackgroundSync();
 
   return {
     isWebBridge: true,
@@ -485,6 +815,10 @@ export function createWebElectronBridge(): Record<string, any> {
     refreshTenantProfile: async () => {
       const store = readStore();
       if (!store) return { success: false };
+      const access = await verifyWebTenantAccess();
+      if (!access.allowed) {
+        return { success: false, error: access.message };
+      }
       const sb = getWebSupabase();
       if (sb && store.tenant.is_cloud_linked) {
         const { data } = await sb.rpc('systemat_get_my_tenant', {
@@ -493,8 +827,23 @@ export function createWebElectronBridge(): Record<string, any> {
           p_platform: 'mobile-web',
           p_app_version: '3.0.0',
         });
+        if (data?.error === 'TENANT_SUSPENDED' || data?.tenant?.subscription_status === 'suspended') {
+          await wipeWebTenantPermanently('ACCOUNT_SUSPENDED', data.message);
+          return { success: false, error: data.message };
+        }
+        if (data?.error === 'TENANT_NOT_FOUND') {
+          await wipeWebTenantPermanently('ACCOUNT_DELETED', data.message);
+          return { success: false, error: data.message };
+        }
+        if (data?.error === 'DEVICE_REVOKED') {
+          await wipeWebTenantPermanently('DEVICE_REVOKED', data.message);
+          return { success: false, error: data.message };
+        }
         if (data?.tenant) {
-          store.tenant = { ...mapCloudRecordTenant(data.tenant, store.tenant.business_type), store_logo: store.tenant.store_logo };
+          store.tenant = {
+            ...mapCloudRecordTenant(data.tenant, store.tenant.business_type),
+            store_logo: store.tenant.store_logo,
+          };
           saveAndSync(store);
         }
       }
@@ -542,23 +891,22 @@ export function createWebElectronBridge(): Record<string, any> {
             }
 
             const { data, error } = await sb.rpc('systemat_register_tenant', {
-              p_owner_name: input.ownerName,
-              p_owner_email: cleanEmail,
               p_store_name: input.storeName,
-              p_store_phone: input.storePhone || '',
-              p_store_address: input.storeAddress || '',
+              p_owner_name: input.ownerName,
               p_business_type: input.businessType,
-              p_currency: input.currency || 'ج.م',
+              p_store_phone: input.storePhone || null,
+              p_store_address: input.storeAddress || null,
               p_language: input.language || 'ar',
               p_theme: input.theme || 'light',
               p_machine_id: machineId,
               p_device_name: 'Mobile / Web Browser',
-              p_platform: 'mobile-web',
-              p_app_version: '3.0.0',
-              p_activation_code: input.activationCode || null,
             });
             if (error || !data?.tenant) {
-              return { success: false, error: error?.message || 'تعذر إنشاء المتجر السحابي' };
+              return { success: false, error: data?.message || error?.message || 'تعذر إنشاء المتجر السحابي' };
+            }
+            if (data.tenant.subscription_status === 'suspended') {
+              await sb.auth.signOut().catch(() => {});
+              return { success: false, error: 'تم حظر وإيقاف هذا الحساب من قبل إدارة سيستمات.' };
             }
             tenantProfile = mapCloudRecordTenant(data.tenant, input.businessType);
             tenantProfile.store_logo = input.storeLogo || null;
@@ -612,6 +960,9 @@ export function createWebElectronBridge(): Record<string, any> {
         const store = buildInitialStore(tenantProfile, owner);
         setActiveTenantId(tenantProfile.id);
         saveAndSync(store);
+        if (tenantProfile.is_cloud_linked) {
+          ensureWebBackgroundSync();
+        }
         return { success: true, tenant: tenantProfile, user: toSafeUser(owner), offlineMode: isOffline };
       } catch (err: any) {
         return { success: false, error: err?.message || 'حدث خطأ أثناء تسجيل المتجر' };
@@ -634,8 +985,16 @@ export function createWebElectronBridge(): Record<string, any> {
         p_platform: 'mobile-web',
         p_app_version: '3.0.0',
       });
-      if (error || !data?.tenant) {
-        return { success: false, error: error?.message || 'لا يوجد متجر مرتبط بهذا الحساب' };
+      if (error || data?.error || !data?.tenant) {
+        if (data?.error === 'TENANT_SUSPENDED' || data?.tenant?.subscription_status === 'suspended') {
+          await sb.auth.signOut().catch(() => {});
+          return { success: false, error: data?.message || 'تم حظر وإيقاف هذا الحساب من قبل إدارة سيستمات.' };
+        }
+        return { success: false, error: data?.message || error?.message || 'لا يوجد متجر مرتبط بهذا الحساب' };
+      }
+      if (data.tenant.subscription_status === 'suspended') {
+        await sb.auth.signOut().catch(() => {});
+        return { success: false, error: 'تم حظر وإيقاف هذا الحساب من قبل إدارة سيستمات.' };
       }
       const tenant = mapCloudRecordTenant(data.tenant, data.tenant.business_type || 'mobile_shop');
       const existing = readStore(tenant.id);
@@ -656,14 +1015,546 @@ export function createWebElectronBridge(): Record<string, any> {
       store.currentUserId = owner.id;
       setActiveTenantId(tenant.id);
       saveAndSync(store);
+      ensureWebBackgroundSync();
       await pullCloudIntoStore(store, true);
       return { success: true, tenant: store.tenant, user: toSafeUser(owner), restoredExisting: true };
     },
 
-    verifyGoogleAccount: async () => ({
-      success: false,
-      error: 'في نسخة الموبايل والويب استخدم التسجيل بالبريد الإلكتروني وكلمة المرور أو الوضع الأوفلاين.',
-    }),
+    verifyGoogleAccount: async (): Promise<GoogleVerifyResult> => {
+      const sb = getWebSupabase();
+      if (!sb) {
+        return { success: false, error: 'الاتصال السحابي غير مهيأ حالياً.' };
+      }
+
+      // 1. إذا كان لدينا بالفعل جلسة Google موثّقة نشطة (بعد العودة من OAuth)، نعيد بياناتها مباشرة
+      try {
+        const { data: sessionData } = await sb.auth.getSession();
+        const activeUser = sessionData?.session?.user;
+        if (activeUser?.email) {
+          const email = activeUser.email.trim().toLowerCase();
+          const fullName = String(
+            activeUser.user_metadata?.full_name || activeUser.user_metadata?.name || ''
+          ).trim();
+          const avatarUrl =
+            String(activeUser.user_metadata?.avatar_url || activeUser.user_metadata?.picture || '').trim() ||
+            undefined;
+
+          let hasExistingTenant = false;
+          let existingStoreName: string | undefined;
+          try {
+            const { data: tenantRes, error: getErr } = await sb.rpc('systemat_get_my_tenant', {
+              p_machine_id: getWebMachineId(),
+              p_device_name: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 48) : 'Web',
+              p_platform: (window as any).Capacitor?.isNativePlatform?.() ? 'android-capacitor' : 'web-pwa',
+              p_app_version: '3.0.0',
+            });
+            if (!getErr && tenantRes && !tenantRes.error && tenantRes.tenant) {
+              hasExistingTenant = true;
+              existingStoreName = tenantRes.tenant.store_name || undefined;
+            }
+          } catch {
+            // ignore
+          }
+
+          return {
+            success: true,
+            email,
+            fullName,
+            avatarUrl,
+            emailVerified: true,
+            hasExistingTenant,
+            existingStoreName,
+          };
+        }
+      } catch {
+        // continue to start OAuth redirect
+      }
+
+      // 2. بدء تدفق Google OAuth (الأولوية للمسار المباشر باسم Systemat عبر /api/auth/google/start)
+      const isNativeAndroid = Boolean((window as any).Capacitor?.isNativePlatform?.());
+      const apiBase = getAuthApiBase();
+      let startUrl: string | null = null;
+
+      if (apiBase) {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 3000);
+          const statusRes = await fetch(`${apiBase}/api/auth/google/status`, {
+            signal: ctrl.signal,
+          }).finally(() => clearTimeout(timer));
+          if (statusRes.ok) {
+            const statusJson = await statusRes.json().catch(() => null);
+            if (statusJson?.brandedOAuthConfigured) {
+              const target = new URL(`${apiBase}/api/auth/google/start`);
+              target.searchParams.set('platform', isNativeAndroid ? 'android' : 'web');
+              if (!isNativeAndroid) {
+                target.searchParams.set('returnTo', `${window.location.origin}/auth/callback`);
+              }
+              startUrl = target.toString();
+            }
+          }
+        } catch {
+          // fallback to standard Supabase OAuth
+        }
+      }
+
+      if (!startUrl) {
+        const redirectTo = isNativeAndroid
+          ? 'com.systemat.platform://auth/callback'
+          : `${window.location.origin}/auth/callback`;
+        const { data, error } = await sb.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo,
+            skipBrowserRedirect: true,
+            queryParams: { prompt: 'select_account' },
+          },
+        });
+        if (error || !data?.url) {
+          return {
+            success: false,
+            error: error?.message || 'تعذر فتح صفحة تسجيل الدخول بحساب Google.',
+          };
+        }
+        startUrl = data.url;
+      }
+
+      try {
+        sessionStorage.setItem(PENDING_OAUTH_KEY, JSON.stringify({ startedAt: Date.now() }));
+      } catch {
+        // ignore storage restrictions
+      }
+
+      if (isNativeAndroid) {
+        const capBrowser = (window as any).Capacitor?.Plugins?.Browser;
+        if (capBrowser?.open) {
+          await capBrowser.open({ url: startUrl });
+        } else {
+          window.open(startUrl, '_system');
+        }
+        return {
+          success: false,
+          cancelled: true,
+          error: 'أكمل اختيار حساب Google في المتصفح المفتوح، وستعود تلقائياً لتطبيق سيستمات.',
+        };
+      }
+
+      window.location.assign(startUrl);
+      return { success: false, cancelled: true };
+    },
+
+    consumeWebOAuthCallback: async (overrideUrl?: string): Promise<GoogleVerifyResult | null> => {
+      const sb = getWebSupabase();
+      if (!sb || typeof window === 'undefined') return null;
+
+      const rawUrl = overrideUrl || window.location.href;
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        return null;
+      }
+
+      const hashParams = new URLSearchParams(parsed.hash ? parsed.hash.replace(/^#/, '') : '');
+      const queryParams = parsed.searchParams;
+
+      const oauthError =
+        hashParams.get('error_description') ||
+        hashParams.get('error') ||
+        queryParams.get('error_description') ||
+        queryParams.get('error');
+
+      const accessToken = hashParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token');
+      const code = queryParams.get('code');
+
+      if (!oauthError && !accessToken && !code) {
+        return null;
+      }
+
+      try {
+        sessionStorage.removeItem(PENDING_OAUTH_KEY);
+      } catch {
+        // ignore
+      }
+
+      if (oauthError) {
+        return { success: false, error: `تعذر تسجيل الدخول بحساب Google: ${oauthError}` };
+      }
+
+      try {
+        if (accessToken && refreshToken) {
+          const { error } = await sb.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (error) return { success: false, error: error.message };
+        } else if (code) {
+          const { error } = await sb.auth.exchangeCodeForSession(code);
+          if (error) return { success: false, error: error.message };
+        }
+
+        // تنظيف التوكنات من شريط العنوان فوراً
+        if (!overrideUrl && window.history?.replaceState) {
+          window.history.replaceState(null, '', '/login');
+        }
+
+        const { data: sessData } = await sb.auth.getSession();
+        const user = sessData?.session?.user;
+        if (!user?.email) {
+          return { success: false, error: 'تعذر قراءة بيانات حساب Google بعد المصادقة.' };
+        }
+
+        const email = user.email.trim().toLowerCase();
+        const fullName = String(user.user_metadata?.full_name || user.user_metadata?.name || '').trim();
+        const avatarUrl =
+          String(user.user_metadata?.avatar_url || user.user_metadata?.picture || '').trim() || undefined;
+
+        let hasExistingTenant = false;
+        let existingStoreName: string | undefined;
+        try {
+          const { data: tenantRes, error: getErr } = await sb.rpc('systemat_get_my_tenant', {
+            p_machine_id: getWebMachineId(),
+            p_device_name: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 48) : 'Web',
+            p_platform: (window as any).Capacitor?.isNativePlatform?.() ? 'android-capacitor' : 'web-pwa',
+            p_app_version: '3.0.0',
+          });
+          if (!getErr && tenantRes && !tenantRes.error && tenantRes.tenant) {
+            hasExistingTenant = true;
+            existingStoreName = tenantRes.tenant.store_name || undefined;
+          }
+        } catch {
+          // ignore
+        }
+
+        return {
+          success: true,
+          email,
+          fullName,
+          avatarUrl,
+          emailVerified: true,
+          hasExistingTenant,
+          existingStoreName,
+        };
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'تعذر إتمام تسجيل الدخول بجوجل.' };
+      }
+    },
+
+    googleAuthStore: async (input: GoogleAuthInput): Promise<StoreAuthResult> => {
+      const sb = getWebSupabase();
+      if (!sb) return { success: false, error: 'الاتصال السحابي غير مهيأ حالياً.' };
+
+      const pin = (input.pin || '').trim();
+      if (!/^\d{4}$/.test(pin)) {
+        return { success: false, error: 'كود الدخول السريع (PIN) لازم يكون 4 أرقام بالظبط.' };
+      }
+
+      const { data: sessData } = await sb.auth.getSession();
+      const session = sessData?.session;
+      if (!session?.user?.email) {
+        return { success: false, error: 'يرجى تأكيد حساب Google أولاً ثم المتابعة.' };
+      }
+
+      const email = session.user.email.trim().toLowerCase();
+      const googleName = String(
+        session.user.user_metadata?.full_name || session.user.user_metadata?.name || ''
+      ).trim();
+      const ownerName = (input.ownerName || '').trim() || googleName || email.split('@')[0];
+      const machineId = getWebMachineId();
+      const isNativeAndroid = Boolean((window as any).Capacitor?.isNativePlatform?.());
+      const deviceName = isNativeAndroid ? 'Systemat Android App' : 'Systemat Web App';
+      const platform = isNativeAndroid ? 'android-capacitor' : 'web-pwa';
+
+      try {
+        // فحص إذا كان الحساب مربوطاً بمتجر قائم بالفعل
+        const { data: existingRes, error: getErr } = await sb.rpc('systemat_get_my_tenant', {
+          p_machine_id: machineId,
+          p_device_name: deviceName,
+          p_platform: platform,
+          p_app_version: '3.0.0',
+        });
+
+        if (existingRes?.error === 'TENANT_SUSPENDED' || existingRes?.tenant?.subscription_status === 'suspended') {
+          await sb.auth.signOut().catch(() => {});
+          return { success: false, error: existingRes?.message || 'تم إيقاف اشتراك هذا المتجر من قبل الإدارة.' };
+        }
+
+        if (!getErr && existingRes && !existingRes.error && existingRes.tenant) {
+          const tenant = mapCloudRecordTenant(
+            existingRes.tenant,
+            existingRes.tenant.business_type || input.businessType || 'mobile_shop'
+          );
+          const existingStore = readStore(tenant.id);
+          const owner: StoredWebUser = existingStore?.users[0] || {
+            id: 1,
+            uuid: uuid(),
+            username: email.split('@')[0].slice(0, 24) || 'owner',
+            display_name: tenant.owner_name || ownerName,
+            role: 'owner',
+            is_active: 1,
+            created_at: new Date().toISOString(),
+            pin,
+          };
+          owner.pin = pin;
+          const store = existingStore || buildInitialStore(tenant, owner);
+          store.tenant = { ...tenant, store_logo: store.tenant.store_logo || input.storeLogo || null };
+          store.currentUserId = owner.id;
+          setActiveTenantId(tenant.id);
+          saveAndSync(store);
+          ensureWebBackgroundSync();
+          await pullCloudIntoStore(store, true);
+          return {
+            success: true,
+            tenant: store.tenant,
+            user: toSafeUser(owner),
+            restoredExisting: true,
+            accountEmail: email,
+          };
+        }
+
+        if (input.mode === 'login') {
+          return {
+            success: false,
+            accountEmail: email,
+            error: `لا يوجد متجر مرتبط بحساب (${email}) بعد. أكمل بيانات متجرك لإنشائه الآن.`,
+          };
+        }
+
+        const storeName = (input.storeName || '').trim();
+        if (storeName.length < 2) {
+          return { success: false, error: 'يرجى إدخال اسم المحل أو الصيدلية بشكل صحيح.' };
+        }
+
+        const businessType: BusinessType =
+          input.businessType === 'vet_pharmacy' || input.businessType === 'general_retail'
+            ? input.businessType
+            : 'mobile_shop';
+
+        const { data: regData, error: regErr } = await sb.rpc('systemat_register_tenant', {
+          p_store_name: storeName,
+          p_owner_name: ownerName,
+          p_business_type: businessType,
+          p_store_phone: input.storePhone?.trim() || null,
+          p_store_address: input.storeAddress?.trim() || null,
+          p_language: input.language || 'ar',
+          p_theme: input.theme || 'light',
+          p_machine_id: machineId,
+          p_device_name: deviceName,
+        });
+
+        if (regErr || !regData || regData.error || !regData.tenant) {
+          return {
+            success: false,
+            error: regData?.message || regErr?.message || 'تعذر إنشاء المتجر السحابي حالياً.',
+          };
+        }
+
+        const tenant = mapCloudRecordTenant(regData.tenant, businessType);
+        tenant.currency = input.currency || 'ج.م';
+        tenant.store_logo = input.storeLogo || null;
+
+        const owner: StoredWebUser = {
+          id: 1,
+          uuid: uuid(),
+          username: email.split('@')[0].slice(0, 24) || 'owner',
+          display_name: ownerName,
+          role: 'owner',
+          is_active: 1,
+          created_at: new Date().toISOString(),
+          pin,
+        };
+
+        const store = buildInitialStore(tenant, owner);
+        setActiveTenantId(tenant.id);
+        saveAndSync(store);
+        ensureWebBackgroundSync();
+
+        return {
+          success: true,
+          tenant: store.tenant,
+          user: toSafeUser(owner),
+          pendingApproval: tenant.subscription_status === 'pending_approval',
+          restoredExisting: Boolean(regData.already_exists),
+          accountEmail: email,
+        };
+      } catch (err: any) {
+        return { success: false, error: err?.message || 'تعذر إتمام المصادقة بحساب Google.' };
+      }
+    },
+
+    cancelGoogleAuth: async () => {
+      try {
+        sessionStorage.removeItem(PENDING_OAUTH_KEY);
+      } catch {
+        // ignore
+      }
+      return { success: true };
+    },
+
+    inspectActivationCode: async (rawCode: string): Promise<ActivationCodeInspectResult> => {
+      const code = normalizeActivationCode(rawCode);
+      if (code.length < 6) {
+        return { success: false, valid: false, error: 'اكتب كود التفعيل بشكل صحيح (مثال: SYS-2026-XXXX-XXXX).' };
+      }
+
+      const apiBase = getAuthApiBase();
+      if (apiBase) {
+        try {
+          const res = await fetch(`${apiBase}/api/auth/activate-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'inspect', code }),
+          });
+          const json = (await res.json().catch(() => null)) as ActivationCodeInspectResult | null;
+          if (json && typeof json === 'object' && ('valid' in json || 'error' in json)) {
+            return json;
+          }
+        } catch {
+          // fallback to Supabase RPC
+        }
+      }
+
+      const sb = getWebSupabase();
+      if (!sb) {
+        return { success: false, valid: false, error: 'تعذر الاتصال بالسحابة حالياً.' };
+      }
+
+      try {
+        const { data, error } = await sb.rpc('systemat_inspect_activation_code', { p_code: code });
+        if (!error && data && typeof data === 'object') {
+          if (data.valid) {
+            return {
+              success: true,
+              valid: true,
+              mode: data.mode,
+              code: data.code || code,
+              business_type: data.business_type ?? null,
+              plan_name: data.plan_name,
+              duration_days: data.duration_days,
+              max_devices: data.max_devices,
+              store_name: data.store_name,
+              subscription_status: data.subscription_status,
+            };
+          }
+          return {
+            success: false,
+            valid: false,
+            error: data.message || 'كود التفعيل غير صالح أو غير مسجل.',
+          };
+        }
+      } catch {
+        // fallback below
+      }
+
+      return {
+        success: false,
+        valid: false,
+        error: 'تعذر التحقق من كود التفعيل. تأكد من الاتصال بالإنترنت وصحة الكود.',
+      };
+    },
+
+    activateWithCode: async (input: ActivationCodeAuthInput): Promise<StoreAuthResult> => {
+      const code = normalizeActivationCode(input.code);
+      const pin = (input.pin || '').trim();
+      if (code.length < 6) {
+        return { success: false, error: 'يرجى إدخال كود تفعيل صحيح.' };
+      }
+      if (!/^\d{4}$/.test(pin)) {
+        return { success: false, error: 'كود الدخول السريع (PIN) لازم يكون 4 أرقام بالظبط.' };
+      }
+
+      const apiBase = getAuthApiBase();
+      if (!apiBase) {
+        return { success: false, error: 'رابط خادم التفعيل غير مهيأ.' };
+      }
+
+      const isNativeAndroid = Boolean((window as any).Capacitor?.isNativePlatform?.());
+      const machineId = getWebMachineId();
+
+      try {
+        const res = await fetch(`${apiBase}/api/auth/activate-code`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'activate',
+            code,
+            storeName: input.storeName?.trim() || undefined,
+            ownerName: input.ownerName?.trim() || undefined,
+            storePhone: input.storePhone?.trim() || undefined,
+            storeAddress: input.storeAddress?.trim() || undefined,
+            businessType: input.businessType,
+            currency: input.currency || 'ج.م',
+            language: input.language || 'ar',
+            theme: input.theme || 'light',
+            machineId,
+            deviceName: isNativeAndroid ? 'Systemat Android App' : 'Systemat Web App',
+            platform: isNativeAndroid ? 'android-capacitor' : 'web-pwa',
+          }),
+        });
+
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success || !data?.tenant) {
+          return {
+            success: false,
+            error: data?.error || 'فشل التفعيل بالكود. تأكد من صحة الكود وحاول مجدداً.',
+          };
+        }
+
+        const sb = getWebSupabase();
+        if (sb && data.session?.access_token && data.session?.refresh_token) {
+          await sb.auth
+            .setSession({
+              access_token: data.session.access_token,
+              refresh_token: data.session.refresh_token,
+            })
+            .catch(() => {});
+        }
+
+        const tenant = mapCloudRecordTenant(
+          data.tenant,
+          data.tenant.business_type || input.businessType || 'mobile_shop'
+        );
+        tenant.currency = input.currency || tenant.currency || 'ج.م';
+        tenant.store_logo = input.storeLogo || null;
+
+        const existingStore = readStore(tenant.id);
+        const owner: StoredWebUser = existingStore?.users[0] || {
+          id: 1,
+          uuid: uuid(),
+          username: 'owner',
+          display_name: input.ownerName?.trim() || tenant.owner_name || 'مدير المتجر',
+          role: 'owner',
+          is_active: 1,
+          created_at: new Date().toISOString(),
+          pin,
+        };
+        owner.pin = pin;
+
+        const store = existingStore || buildInitialStore(tenant, owner);
+        store.tenant = { ...tenant, store_logo: store.tenant.store_logo || input.storeLogo || null };
+        store.currentUserId = owner.id;
+        setActiveTenantId(tenant.id);
+        saveAndSync(store);
+        ensureWebBackgroundSync();
+
+        if (data.mode === 'existing_tenant' || data.restoredExisting) {
+          await pullCloudIntoStore(store, true);
+        }
+
+        return {
+          success: true,
+          tenant: store.tenant,
+          user: toSafeUser(owner),
+          restoredExisting: Boolean(data.restoredExisting),
+        };
+      } catch (err: any) {
+        return {
+          success: false,
+          error: err?.message || 'تعذر الاتصال بخادم التفعيل. تأكد من الإنترنت وحاول مرة أخرى.',
+        };
+      }
+    },
 
     unlinkStore: async () => {
       const store = readStore();
@@ -788,12 +1679,27 @@ export function createWebElectronBridge(): Record<string, any> {
       return () => lockListeners.delete(cb);
     },
 
-    getSyncStatus: async () => buildSyncSnapshot(),
+    getSyncStatus: async () => ({ success: true, data: buildSyncSnapshot() }),
     syncNow: async () => syncWithCloud(false),
     syncFullPull: async () => syncWithCloud(true),
+    verifyTenantAccess: async () => {
+      const data = await verifyWebTenantAccess();
+      return { success: true, data };
+    },
+    notifyNetworkOnline: async () => {
+      const access = await verifyWebTenantAccess();
+      if (!access.allowed) return { success: true, data: { access, synced: false } };
+      ensureWebBackgroundSync();
+      const syncRes = await syncWithCloud(false);
+      return { success: true, data: { access, synced: syncRes.success, syncRes } };
+    },
     onSyncStatusChanged: (cb: (s: SyncStatusSnapshot) => void) => {
       syncListeners.add(cb);
       return () => syncListeners.delete(cb);
+    },
+    onTenantRevoked: (cb: (e: TenantRevokedEvent) => void) => {
+      revokedListeners.add(cb);
+      return () => revokedListeners.delete(cb);
     },
 
     // =====================================================

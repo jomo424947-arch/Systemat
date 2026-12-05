@@ -86,6 +86,10 @@ export function SystematProvider({ children }: { children: React.ReactNode }): R
     html.setAttribute('data-theme', theme);
     html.setAttribute('dir', language === 'ar' ? 'rtl' : 'ltr');
     html.setAttribute('lang', language);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', theme === 'dark' ? '#13121A' : '#EFF1F4');
+    }
     try {
       localStorage.setItem('systemat_theme', theme);
       localStorage.setItem('systemat_lang', language);

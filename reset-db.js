@@ -41,8 +41,19 @@ function removeDbFilesInDir(dirPath, label) {
     try {
       const entries = fs.readdirSync(storesDir);
       for (const entry of entries) {
-        if (entry.endsWith('.db') || entry.endsWith('.db-wal') || entry.endsWith('.db-shm') || entry.endsWith('.bak')) {
-          const full = path.join(storesDir, entry);
+        const full = path.join(storesDir, entry);
+        const stat = fs.statSync(full);
+        if (stat.isDirectory()) {
+          fs.rmSync(full, { recursive: true, force: true });
+          console.log(`[${label}/stores] تم حذف المجلد: ${entry}`);
+          removedCount++;
+        } else if (
+          entry.endsWith('.db') ||
+          entry.endsWith('.db-wal') ||
+          entry.endsWith('.db-shm') ||
+          entry.endsWith('.bak') ||
+          entry.endsWith('.json')
+        ) {
           fs.unlinkSync(full);
           console.log(`[${label}/stores] تم حذف: ${entry}`);
           removedCount++;
@@ -50,6 +61,20 @@ function removeDbFilesInDir(dirPath, label) {
       }
     } catch (e) {
       console.warn(`[${label}/stores] تعذر تنظيف مجلد المتاجر: ${e.message}`);
+    }
+  }
+
+  const extraDirs = ['backups', 'Local Storage', 'Session Storage', 'IndexedDB', 'WebStorage'];
+  for (const sub of extraDirs) {
+    const subPath = path.join(dirPath, sub);
+    if (fs.existsSync(subPath)) {
+      try {
+        fs.rmSync(subPath, { recursive: true, force: true });
+        console.log(`[${label}] تم تنظيف مجلد: ${sub}`);
+        removedCount++;
+      } catch (e) {
+        console.warn(`[${label}] تعذر تنظيف ${sub}: ${e.message}`);
+      }
     }
   }
 }
@@ -60,6 +85,7 @@ const appDataPath =
 
 const candidateAppDataDirs = [
   path.join(appDataPath, 'systemat-platform'),
+  path.join(appDataPath, 'Systemat'),
   path.join(appDataPath, 'سيستمات - Systemat'),
   path.join(appDataPath, 'com.systemat.platform'),
   path.join(appDataPath, 'com.systemat.pos'),

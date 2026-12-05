@@ -12,13 +12,13 @@
 import JsBarcode from 'jsbarcode';
 import { DOMImplementation, XMLSerializer } from '@xmldom/xmldom';
 import { BrowserWindow } from 'electron';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type Database from 'better-sqlite3';
 import { getDatabase } from '../db/connection';
 import { printEngine } from './print-engine';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 export interface BarcodeLabelData {
   productName: string;
@@ -251,6 +251,10 @@ export class BarcodePrinter {
             overflow: hidden;
             background: #ffffff;
           }
+          .label-card:last-child {
+            page-break-after: auto;
+            break-after: auto;
+          }
           .header-row {
             width: 100%;
             display: flex;
@@ -382,9 +386,15 @@ export class BarcodePrinter {
       const offlineSet = new Set<string>();
       if (process.platform === 'win32') {
         try {
-          const { stdout } = await execAsync(
-            'powershell -NoProfile -Command "Get-CimInstance Win32_Printer | Select-Object Name, WorkOffline | ConvertTo-Json"',
-            { timeout: 1500 }
+          const { stdout } = await execFileAsync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              'Get-CimInstance Win32_Printer | Select-Object Name, WorkOffline | ConvertTo-Json',
+            ],
+            { timeout: 1500, windowsHide: true }
           );
           if (stdout && stdout.trim()) {
             const parsed = JSON.parse(stdout);
@@ -502,14 +512,37 @@ export class BarcodePrinter {
 
     try {
       if (process.platform === 'win32') {
-        if (printerName) {
-          const sanitized = printerName.replace(/["';`$]/g, '');
-          await execAsync(
-            `powershell -NoProfile -Command "Get-PrintJob -PrinterName '${sanitized}' -ErrorAction SilentlyContinue | Remove-PrintJob -ErrorAction SilentlyContinue"`
+        if (printerName && printerName.trim()) {
+          // حماية كاملة ضد Command Injection: التحقق من وجود الطابعة ضمن طابعات النظام + استخدام execFile بدون shell
+          const livePrinters = await this.getSystemPrinters(true);
+          const matchedPrinter = livePrinters.find((p) => p.name === printerName.trim());
+          if (!matchedPrinter) {
+            return {
+              success: false,
+              message: 'اسم الطابعة المحدد غير موجود ضمن طابعات النظام المعتمدة',
+            };
+          }
+          const safePsSingleQuoted = matchedPrinter.name.replace(/'/g, "''");
+          await execFileAsync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              `Get-PrintJob -PrinterName '${safePsSingleQuoted}' -ErrorAction SilentlyContinue | Remove-PrintJob -ErrorAction SilentlyContinue`,
+            ],
+            { windowsHide: true, timeout: 10000 }
           );
         } else {
-          await execAsync(
-            `powershell -NoProfile -Command "Get-Printer | ForEach-Object { Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue | Remove-PrintJob -ErrorAction SilentlyContinue }"`
+          await execFileAsync(
+            'powershell.exe',
+            [
+              '-NoProfile',
+              '-NonInteractive',
+              '-Command',
+              'Get-Printer | ForEach-Object { Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue | Remove-PrintJob -ErrorAction SilentlyContinue }',
+            ],
+            { windowsHide: true, timeout: 10000 }
           );
         }
       }

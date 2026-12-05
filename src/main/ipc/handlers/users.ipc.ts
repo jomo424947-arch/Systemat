@@ -8,11 +8,15 @@ import { PERMISSIONS } from '../../../shared/constants/permissions';
 import { authService } from '../../services/auth.service';
 import { rbacService } from '../../services/rbac.service';
 import { sessionService } from '../../services/session.service';
+import { autoLockService } from '../../services/autolock.service';
 import { CreateUserInput, UpdateUserInput } from '../../../shared/types/users.types';
 
 export function registerUsersIpcHandlers(): void {
-  // فحص حارس الصلاحية
+  // فحص حارس الصلاحية والقفل التلقائي
   function checkOwnerPermission() {
+    if (autoLockService.getLockStatus()) {
+      throw new Error('الشاشة مقفلة حالياً — يرجى فتح القفل أولاً');
+    }
     const auth = rbacService.authorize(PERMISSIONS.USERS_MANAGE);
     if (!auth.allowed) {
       throw new Error(auth.reason || 'إدارة المستخدمين مقتصرة على مالك النظام فقط');

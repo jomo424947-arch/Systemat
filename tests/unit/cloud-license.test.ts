@@ -41,35 +41,33 @@ describe('CloudLicenseService (إدارة التراخيص، فترة السما
     expect(status.status).toBe('unlicensed');
   });
 
-  test('فترة السماح (Grace Period) مدتها 30 يوماً عند إلغاء الترخيص', () => {
+  test('الإيقاف الفوري بدون فترة سماح عند إلغاء أو حظر الترخيص (revoked)', () => {
     const licenseId = '7b960b76-4d1a-46be-9f17-b76543210000';
     licenseService.setLicenseId(licenseId);
 
-    // تعيين الترخيص كملغي حديثاً (اليوم)
+    // تعيين الترخيص كملغي/محظور
     db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('cloud_license_status', 'revoked', datetime('now'))").run();
-    db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('cloud_first_revoked_at', datetime('now'), datetime('now'))").run();
 
-    // فحص الحالة محلياً
-    const status = licenseService.getLocalLicenseStatus();
-    expect(status.status).toBe('revoked');
-    expect(status.inGracePeriod).toBe(true);
-    expect(status.graceDaysRemaining).toBe(30);
-    expect(status.isValid).toBe(true); // مسموح له خلال فترة السماح
-  });
-
-  test('انتهاء فترة السماح بعد مرور أكثر من 30 يوماً على الإلغاء', () => {
-    const licenseId = '7b960b76-4d1a-46be-9f17-b76543210000';
-    licenseService.setLicenseId(licenseId);
-
-    // تعيين الإلغاء قبل 35 يوماً
-    const thirtyFiveDaysAgo = new Date(Date.now() - 35 * 24 * 60 * 60 * 1000).toISOString();
-    db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('cloud_license_status', 'revoked', datetime('now'))").run();
-    db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('cloud_first_revoked_at', ?, datetime('now'))").run(thirtyFiveDaysAgo);
-
+    // فحص الحالة محلياً — يجب الإيقاف الفوري بدون سماح
     const status = licenseService.getLocalLicenseStatus();
     expect(status.status).toBe('revoked');
     expect(status.inGracePeriod).toBe(false);
     expect(status.graceDaysRemaining).toBe(0);
-    expect(status.isValid).toBe(false); // غير صالح بعد انتهاء المهلة
+    expect(status.isValid).toBe(false);
+  });
+
+  test('فترة السماح (Grace Period) مدتها 30 يوماً عند انتهاء صلاحية الاشتراك (expired) فقط', () => {
+    const licenseId = '7b960b76-4d1a-46be-9f17-b76543210000';
+    licenseService.setLicenseId(licenseId);
+
+    const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+    db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('cloud_license_status', 'active', datetime('now'))").run();
+    db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('cloud_updates_until', ?, datetime('now'))").run(fiveDaysAgo);
+
+    const status = licenseService.getLocalLicenseStatus();
+    expect(status.status).toBe('active');
+    expect(status.inGracePeriod).toBe(true);
+    expect(status.graceDaysRemaining).toBeGreaterThan(0);
+    expect(status.isValid).toBe(true);
   });
 });

@@ -144,6 +144,11 @@ export function runMigrations(
     try {
       const backupPath = `${db.name}.pre-v${pendingMigrations[0].version}.bak`;
       if (!fs.existsSync(backupPath)) {
+        try {
+          db.pragma('wal_checkpoint(TRUNCATE)');
+        } catch {
+          // تجاهل في حال عدم تفعيل WAL
+        }
         fs.copyFileSync(db.name, backupPath);
       }
     } catch (backupErr) {

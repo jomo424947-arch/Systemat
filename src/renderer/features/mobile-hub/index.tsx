@@ -497,7 +497,7 @@ export function MobileHubScreen(): React.ReactElement {
         width={520}
       >
         {contractPreview && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13.5, lineHeight: 1.7 }}>
+          <div id="kyc-contract-print-area" style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13.5, lineHeight: 1.7 }}>
             <div style={{ textAlign: 'center', fontWeight: 800, fontSize: 16 }}>
               {tenant?.store_name || 'إقرار استلام وشراء جهاز مستعمل'}
             </div>
@@ -517,7 +517,7 @@ export function MobileHubScreen(): React.ReactElement {
               <div>توقيع البائع: _______________</div>
               <div>توقيع المستلم ({currentUser?.display_name || ''}): _______________</div>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
               <Button variant="primary" onClick={() => window.print()}>
                 <Printer size={15} />
                 <span>طباعة الإقرار</span>

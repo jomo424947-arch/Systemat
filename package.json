@@ -10,12 +10,14 @@
     "dev": "vite",
     "dev:mobile": "vite --host",
     "build": "tsc && vite build",
+    "build:web": "node scripts/build-web.js",
     "dist": "node scripts/build-desktop.js",
     "dist:x64": "node scripts/build-desktop.js --x64-only",
-    "dist:android": "npm run build && npx cap sync android && node scripts/build-android.js",
+    "dist:android": "npm run build:web && npx cap sync android && node scripts/build-android.js",
+    "dist:android:release": "npm run build:web && npx cap sync android && node scripts/build-android.js --release",
     "dist:all": "node scripts/build-desktop.js && npx cap sync android && node scripts/build-android.js",
     "preview": "vite preview --host",
-    "admin": "vite --host --open /#/admin",
+    "admin": "vite --host --open /super-admin",
     "db:inspect": "node scripts/inspect-db.js",
     "db:reset": "node reset-db.js",
     "typecheck": "tsc --noEmit",
@@ -64,9 +66,11 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
-      "build/**/*",
+      "build/icon.ico",
+      "build/icon.png",
       "public/**/*",
-      "!build/.prebuild-cache/**/*"
+      "!build/.prebuild-cache/**/*",
+      "!node_modules/@capacitor/**/*"
     ],
     "win": {
       "icon": "build/icon.ico",
@@ -76,21 +80,24 @@
           "target": "nsis",
           "arch": [
             "x64",
-            "ia32"
+            "ia32",
+            "arm64"
           ]
         },
         {
           "target": "portable",
           "arch": [
             "x64",
-            "ia32"
+            "ia32",
+            "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
             "x64",
-            "ia32"
+            "ia32",
+            "arm64"
           ]
         }
       ]

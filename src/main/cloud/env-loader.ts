@@ -9,6 +9,7 @@ import path from 'path';
 export interface CloudEnvConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
+  appPublicUrl: string;
   isConfigured: boolean;
 }
 
@@ -17,6 +18,7 @@ export function loadCloudEnv(): CloudEnvConfig {
     return {
       supabaseUrl: '',
       supabaseAnonKey: '',
+      appPublicUrl: '',
       isConfigured: false,
     };
   }
@@ -70,6 +72,7 @@ export function loadCloudEnv(): CloudEnvConfig {
 
   let supabaseUrl = (process.env.SUPABASE_URL || '').trim();
   let supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+  const appPublicUrl = (process.env.APP_PUBLIC_URL || process.env.VITE_APP_URL || '').trim().replace(/\/+$/, '');
 
   // في الحزمة الإنتاجية الموزعة (Setup / Portable) نسمح باستخدام المفاتيح السحابية العامة (publishable فقط) المحمية بـ RLS
   let isPackaged = false;
@@ -96,6 +99,7 @@ export function loadCloudEnv(): CloudEnvConfig {
   return {
     supabaseUrl,
     supabaseAnonKey,
+    appPublicUrl,
     isConfigured,
   };
 }

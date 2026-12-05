@@ -8,6 +8,7 @@ import { authService } from '../../services/auth.service';
 import { sessionService } from '../../services/session.service';
 import { rbacService } from '../../services/rbac.service';
 import { auditService } from '../../services/audit.service';
+import { autoLockService } from '../../services/autolock.service';
 import { Permission } from '../../../shared/constants/permissions';
 
 export function registerAuthIpcHandlers(): void {
@@ -98,6 +99,9 @@ export function registerAuthIpcHandlers(): void {
   // تغيير كلمة المرور للمستخدم الحالي
   ipcMain.handle(IPC_CHANNELS.AUTH_CHANGE_PASSWORD, async (_event, data: { oldPass: string; newPass: string }) => {
     try {
+      if (autoLockService.getLockStatus()) {
+        return { success: false, error: 'الشاشة مقفلة حالياً — يرجى فتح القفل أولاً' };
+      }
       const user = sessionService.getCurrentUser();
       if (!user) {
         return { success: false, error: 'لا توجد جلسة نشطة' };
@@ -117,12 +121,18 @@ export function registerAuthIpcHandlers(): void {
   // إعادة تعيين رمز PIN للمستخدم الحالي
   ipcMain.handle(IPC_CHANNELS.AUTH_RESET_PIN, async (_event, data: { pin: string }) => {
     try {
+      if (autoLockService.getLockStatus()) {
+        return { success: false, error: 'الشاشة مقفلة حالياً — يرجى فتح القفل أولاً' };
+      }
       const user = sessionService.getCurrentUser();
       if (!user) {
         return { success: false, error: 'لا توجد جلسة نشطة' };
       }
+      if (!data?.pin || !/^\d{4}$/.test(String(data.pin).trim())) {
+        return { success: false, error: 'رمز PIN يجب أن يتكون من 4 أرقام بالضبط' };
+      }
 
-      const ok = authService.resetPin(user.id, data.pin, user.id);
+      const ok = authService.resetPin(user.id, String(data.pin).trim(), user.id);
       return { success: ok };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -134,7 +144,13 @@ export function registerAuthIpcHandlers(): void {
     IPC_CHANNELS.SYSTEM_OVERRIDE_PIN,
     async (_event, data: { permission: Permission; pin: string }) => {
       try {
-        const actorId = sessionService.getCurrentUserId() ?? undefined;
+        if (autoLockService.getLockStatus()) {
+          return { success: false, error: 'الشاشة مقفلة حالياً — يرجى فتح القفل أولاً' };
+        }
+        const actorId = sessionService.getCurrentUserId();
+        if (!actorId) {
+          return { success: false, error: 'يجب تسجيل الدخول أولاً قبل طلب تفويض المدير' };
+        }
         const result = await rbacService.authorizeWithOverridePin(
           data.permission,
           data.pin,

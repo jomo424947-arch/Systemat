@@ -28,17 +28,38 @@ export async function initializeCloudFeatures(): Promise<void> {
     return;
   }
 
-  console.log('[Systemat Cloud] جاري تهيئة الجلسة السحابية ومحرك المزامنة...');
+  console.log('[Systemat Cloud] جاري تهيئة الجلسة السحابية ومحرك المزامنة اللحظي...');
 
-  // 1. استعادة الجلسة السحابية المشفرة وتحديث ملف المتجر
+  // ربط خطافات التحقق الفوري والحذف عند الحظر بين محرك المزامنة وخدمة المتجر
+  syncEngineService.setRevocationHooks({
+    verifyAccess: () => tenantAuthService.verifyTenantAccessOnline(),
+    onRevoked: (reason, message) => tenantAuthService.enforceRemoteRevocationAndWipe(reason, message),
+  });
+
+  // 1. فحص فوري للحظر/الحذف + استعادة الجلسة السحابية المشفرة وتحديث ملف المتجر
   try {
+    const access = await tenantAuthService.verifyTenantAccessOnline();
+    if (!access.allowed) {
+      console.warn('[Systemat Cloud] تم رصد حساب محظور أو محذوف — تم مسح البيانات المحلية فوراً.');
+      return;
+    }
+
     const sessionInfo = await ensureCloudSession();
+    if (sessionInfo.revoked) {
+      await tenantAuthService.enforceRemoteRevocationAndWipe(
+        sessionInfo.revokedReason || 'ACCOUNT_BANNED',
+        sessionInfo.revokedMessage
+      );
+      return;
+    }
+
     if (sessionInfo.authenticated) {
       const refreshed = await tenantAuthService.refreshTenantProfileOnline();
       if (refreshed) {
         console.log(
           `[Systemat Cloud] متجر متصل: ${refreshed.store_name} (${refreshed.business_type} | ${refreshed.subscription_status})`
         );
+        syncEngineService.startRealtimeWatch(refreshed.id);
       }
       // 2. تشغيل دورة مزامنة أولية (Push + Pull)
       syncEngineService.syncNow().catch((err) => {
@@ -51,9 +72,9 @@ export async function initializeCloudFeatures(): Promise<void> {
     console.warn('[Systemat Cloud] استمرار العمل بالوضع الأوفلاين:', err);
   }
 
-  // 3. تشغيل عامل المزامنة الخلفي الدوري
+  // 3. تشغيل عامل المزامنة والفحص الخلفي السريع (كل 15 ثانية + Realtime لحظي)
   try {
-    syncEngineService.startBackgroundWorker(45000);
+    syncEngineService.startBackgroundWorker(15000);
   } catch (err) {
     console.warn('[Systemat Sync] تعذر تشغيل عامل المزامنة الدوري:', err);
   }

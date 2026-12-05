@@ -312,7 +312,7 @@ export class SalesService {
     const totalCreditAmount = creditPayments.reduce((acc, p) => acc + p.amount, 0);
     const nonCreditPaid = totalPaid - totalCreditAmount;
     const maxAllowedCredit = Math.max(0, totalAmount - nonCreditPaid);
-    if (totalCreditAmount > maxAllowedCredit && nonCreditPaid > 0) {
+    if (totalCreditAmount > maxAllowedCredit) {
       throw new Error(
         `قيمة الآجل (${totalCreditAmount / 100}) تتجاوز المتبقي من الفاتورة (${maxAllowedCredit / 100})`
       );
@@ -428,7 +428,9 @@ export class SalesService {
         recordedAmount -= deduct;
         remainingChangeToDeduct -= deduct;
       }
-      insertPaymentStmt.run(createdSaleId, p.method, recordedAmount);
+      if (recordedAmount > 0) {
+        insertPaymentStmt.run(createdSaleId, p.method, recordedAmount);
+      }
 
       if (p.method === 'cash' && options?.cashMovementOverrideAmount === undefined && recordedAmount > 0) {
         insertCashMovementStmt.run(

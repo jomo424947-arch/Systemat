@@ -111,16 +111,18 @@ if (sdkDir && fs.existsSync(sdkDir)) {
   env.ANDROID_SDK_ROOT = sdkDir;
 }
 
-// 3. تشغيل Gradle لبناء APK
-console.log(`▶ بناء Android APK باستخدام JDK: ${env.JAVA_HOME || 'system'} ...`);
+// 3. تشغيل Gradle لبناء APK (يدعم --release للإنتاج أو Debug افتراضياً)
+const isRelease = process.argv.includes('--release');
+const gradleTask = isRelease ? 'assembleRelease' : 'assembleDebug';
+console.log(`▶ بناء Android APK (${isRelease ? 'Release' : 'Debug'}) باستخدام JDK: ${env.JAVA_HOME || 'system'} ...`);
 if (process.platform === 'win32') {
-  execFileSync('cmd.exe', ['/d', '/s', '/c', 'gradlew.bat assembleDebug --no-daemon'], {
+  execFileSync('cmd.exe', ['/d', '/s', '/c', `gradlew.bat ${gradleTask} --no-daemon`], {
     cwd: androidDir,
     env,
     stdio: 'inherit',
   });
 } else {
-  execFileSync('./gradlew', ['assembleDebug', '--no-daemon'], {
+  execFileSync('./gradlew', [gradleTask, '--no-daemon'], {
     cwd: androidDir,
     env,
     stdio: 'inherit',
@@ -128,14 +130,24 @@ if (process.platform === 'win32') {
 }
 
 // 4. نسخ ملف الـ APK النهائي إلى مجلد المخرجات Systemat/
-const builtApk = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
-if (!fs.existsSync(builtApk)) {
-  console.error('❌ لم يتم العثور على ملف APK الناتج في:', builtApk);
+const builtApkCandidates = isRelease
+  ? [
+      path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'),
+      path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release-unsigned.apk'),
+    ]
+  : [path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')];
+
+const builtApk = builtApkCandidates.find((p) => fs.existsSync(p));
+if (!builtApk) {
+  console.error('❌ لم يتم العثور على ملف APK الناتج في:', builtApkCandidates.join(' | '));
   process.exit(1);
 }
 
 fs.mkdirSync(outDir, { recursive: true });
-const targetApk = path.join(outDir, `Systemat-v${pkg.version}-Android.apk`);
+const targetApk = path.join(
+  outDir,
+  isRelease ? `Systemat-v${pkg.version}-Android-Release.apk` : `Systemat-v${pkg.version}-Android.apk`
+);
 fs.copyFileSync(builtApk, targetApk);
 const mb = (fs.statSync(targetApk).size / (1024 * 1024)).toFixed(2);
 console.log(`✅ تم بناء نسخة الأندرويد بنجاح: ${targetApk} (${mb} MB)`);

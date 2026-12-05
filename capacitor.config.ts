@@ -4,12 +4,12 @@ const config: CapacitorConfig = {
   appId: 'com.systemat.platform',
   appName: 'Systemat',
   webDir: 'dist',
-  backgroundColor: '#EFF1F4',
+  backgroundColor: '#EFF2F5',
   server: {
     androidScheme: 'https',
   },
   android: {
-    backgroundColor: '#EFF1F4',
+    backgroundColor: '#EFF2F5',
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,

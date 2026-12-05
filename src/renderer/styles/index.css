@@ -9,13 +9,13 @@
 html[data-theme="light"] {
   color-scheme: light;
 
-  /* ألوان الهوية الهادئة — الوضع الفاتح الهادئ (الأساسي) */
-  --color-primary: #19875B;
-  --color-primary-rgb: 25, 135, 91;
-  --color-primary-hover: #146F4B;
-  --color-primary-active: #105B3D;
-  --color-primary-light: rgba(25, 135, 91, 0.09);
-  --color-primary-dark: #126142;
+  /* ألوان الهوية الهادئة — الوضع الفاتح الهادئ (تباين WCAG AA >= 5:1) */
+  --color-primary: #157A52;
+  --color-primary-rgb: 21, 122, 82;
+  --color-primary-hover: #116443;
+  --color-primary-active: #0D5136;
+  --color-primary-light: rgba(21, 122, 82, 0.09);
+  --color-primary-dark: #0F5B3D;
   --color-primary-contrast: #F8FAFC;
 
   --color-brand-indigo: #241046;
@@ -74,10 +74,10 @@ html[data-theme="light"] {
   --color-cosmetics-cream: #F9FAFB;
   --color-cosmetics-cream-light: #E9ECF1;
 
-  /* الخطوط والقياسات */
-  --font-family: 'Alexandria', 'Cairo', 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  --font-display: 'Space Grotesk', 'Alexandria', sans-serif;
-  --font-mono: 'Space Grotesk', 'JetBrains Mono', ui-monospace, monospace;
+  /* الخطوط والقياسات (100% محلية أوفلاين بدون اعتماد على الإنترنت) */
+  --font-family: 'Alexandria', 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+  --font-display: 'Space Grotesk', 'Alexandria', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'Consolas', 'Space Grotesk', monospace;
 
   --font-h1: 20px;
   --font-stat: 24px;
@@ -212,8 +212,32 @@ html[dir="rtl"] div:not([class*="material-symbols"]):not([class*="material-icons
 html[dir="rtl"] td,
 html[dir="rtl"] th,
 html[dir="rtl"] label {
-  font-family: 'Alexandria', 'Cairo', system-ui, -apple-system, sans-serif;
+  font-family: 'Alexandria', 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
   letter-spacing: normal;
+}
+
+/* تمكين تحديد ونسخ الأرقام وأكواد الفواتير والـ IMEI والهواتف داخل الجداول والبطاقات */
+table,
+td,
+th,
+code,
+pre,
+input,
+textarea,
+.num-stat,
+.font-mono {
+  user-select: text;
+}
+
+/* مؤشر تركيز واضح للوصولية (WCAG 2.4.7) عند التنقل بلوحة المفاتيح */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 html[dir="ltr"],
@@ -222,7 +246,7 @@ html[dir="ltr"] button,
 html[dir="ltr"] input,
 html[dir="ltr"] select,
 html[dir="ltr"] textarea {
-  font-family: 'Space Grotesk', 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Space Grotesk', 'Alexandria', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 .font-display {
@@ -234,8 +258,26 @@ html[dir="ltr"] textarea {
 }
 
 .num-stat {
-  font-family: var(--font-display);
+  font-family: var(--font-display) !important;
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes systemat-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin,
+.animate-spin {
+  animation: systemat-spin 0.9s linear infinite;
+}
+
+.app-modal-body {
+  overscroll-behavior: contain;
 }
 
 /* أشرطة تمرير هادئة ونظيفة */
@@ -487,6 +529,12 @@ select option {
   background-color: var(--bg-surface-soft);
   color: var(--text-muted);
   border: 1px solid var(--border-light);
+}
+
+.badge-info {
+  background-color: var(--color-info-bg);
+  color: var(--color-info-text);
+  border: 1px solid rgba(12, 90, 138, 0.24);
 }
 
 /* الجداول المحاسبية الواضحة */
@@ -1715,16 +1763,26 @@ tr:last-child td {
   }
 }
 
-/* تنسيق الطباعة الورقية للفواتير وإيصالات الصيانة */
+/* تنسيق الطباعة الورقية للفواتير وإيصالات الصيانة وكشوف الحسابات وعقود المستعمل */
 @media print {
   body * {
     visibility: hidden;
   }
 
+  .no-print,
+  .no-print * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
   #receipt-print-area,
   #receipt-print-area *,
   #repair-receipt-content,
-  #repair-receipt-content * {
+  #repair-receipt-content *,
+  #statement-print-area,
+  #statement-print-area *,
+  #kyc-contract-print-area,
+  #kyc-contract-print-area * {
     visibility: visible;
   }
 
@@ -1737,6 +1795,23 @@ tr:last-child td {
     max-width: 80mm !important;
     margin: 0 auto !important;
     padding: 6px !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #statement-print-area,
+  #kyc-contract-print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    max-width: 210mm !important;
+    margin: 0 !important;
+    padding: 12px !important;
     box-shadow: none !important;
     border: none !important;
     background: #FFFFFF !important;

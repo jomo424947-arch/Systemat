@@ -249,27 +249,57 @@ export async function signInWithGoogle(): Promise<GoogleOAuthResult> {
 
     server.listen(GOOGLE_OAUTH_PORT, '127.0.0.1', async () => {
       try {
-        const { data, error } = await oauthClient.auth.signInWithOAuth({
-          provider: 'google',
-          options: {
-            redirectTo: GOOGLE_OAUTH_REDIRECT_URL,
-            skipBrowserRedirect: true,
-            queryParams: { prompt: 'select_account' },
-          },
-        });
+        let launchUrl: string | null = null;
 
-        if (error || !data?.url) {
-          const msg = error?.message || 'لم يتم إنشاء رابط تسجيل الدخول';
-          finish({
-            success: false,
-            error: msg.toLowerCase().includes('provider is not enabled')
-              ? 'تسجيل الدخول بجوجل غير مفعّل في لوحة Supabase (Authentication → Providers → Google).'
-              : `تعذر بدء تسجيل الدخول بجوجل: ${msg}`,
-          });
-          return;
+        // 1. الأولوية: استخدام مسار Google OAuth المباشر على دومين سيستمات (يظهر اسم Systemat بدلاً من supabase.co)
+        if (config.appPublicUrl) {
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 3500);
+            const statusRes = await fetch(`${config.appPublicUrl}/api/auth/google/status`, {
+              signal: ctrl.signal,
+            }).finally(() => clearTimeout(timer));
+            if (statusRes.ok) {
+              const statusJson = (await statusRes.json().catch(() => null)) as
+                | { brandedOAuthConfigured?: boolean }
+                | null;
+              if (statusJson?.brandedOAuthConfigured) {
+                const startUrl = new URL(`${config.appPublicUrl}/api/auth/google/start`);
+                startUrl.searchParams.set('platform', 'desktop');
+                startUrl.searchParams.set('returnTo', GOOGLE_OAUTH_REDIRECT_URL);
+                launchUrl = startUrl.toString();
+              }
+            }
+          } catch {
+            // التراجع الصامت للمسار الاحتياطي إذا كان خادم الويب غير متاح
+          }
         }
 
-        await shell.openExternal(data.url);
+        // 2. مسار احتياطي: Supabase OAuth المباشر (عند التشغيل المحلي قبل إعداد الدومين)
+        if (!launchUrl) {
+          const { data, error } = await oauthClient.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+              redirectTo: GOOGLE_OAUTH_REDIRECT_URL,
+              skipBrowserRedirect: true,
+              queryParams: { prompt: 'select_account' },
+            },
+          });
+
+          if (error || !data?.url) {
+            const msg = error?.message || 'لم يتم إنشاء رابط تسجيل الدخول';
+            finish({
+              success: false,
+              error: msg.toLowerCase().includes('provider is not enabled')
+                ? 'تسجيل الدخول بجوجل غير مفعّل في لوحة Supabase (Authentication → Providers → Google).'
+                : `تعذر بدء تسجيل الدخول بجوجل: ${msg}`,
+            });
+            return;
+          }
+          launchUrl = data.url;
+        }
+
+        await shell.openExternal(launchUrl);
         timeoutHandle = setTimeout(() => {
           finish({ success: false, error: 'انتهت مهلة تسجيل الدخول بجوجل (5 دقائق). حاول مرة أخرى.' });
         }, OAUTH_TIMEOUT_MS);
