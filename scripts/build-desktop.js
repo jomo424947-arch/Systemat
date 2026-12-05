@@ -306,7 +306,13 @@ async function main() {
   else if (args.includes('--no-arm64')) archFilter = ['x64', 'ia32'];
 
   const abiVersion = detectElectronModuleAbi();
-  const backupOriginalNode = fs.existsSync(nativeNodePath) ? fs.readFileSync(nativeNodePath) : null;
+  const hostArch = PE_MACHINE_BY_ARCH[process.arch] ? process.arch : 'x64';
+  const expectedHostMachine = PE_MACHINE_BY_ARCH[hostArch];
+  const initialMachine = getPeMachineHex(nativeNodePath);
+  const backupOriginalNode =
+    fs.existsSync(nativeNodePath) && initialMachine === expectedHostMachine
+      ? fs.readFileSync(nativeNodePath)
+      : null;
   const builtArches = [];
 
   try {
@@ -346,11 +352,17 @@ async function main() {
     // 4. تنظيم جميع نسخ الـ EXE والـ ZIP النهائية داخل مجلد موحد جاهز للتوزيع
     organizeReleaseFolder(builtArches);
   } finally {
-    // استعادة ملف x64 Electron ABI لبيئة التطوير والاختبارات (Vitest يعمل عبر Electron)
-    if (backupOriginalNode) {
+    // استعادة ملف معمارية الجهاز (x64 Electron ABI) لبيئة التطوير والاختبارات (Vitest يعمل عبر Electron)
+    const cachedHostNode = path.join(cacheDir, `extract-${hostArch}-v${abiVersion}`, 'build', 'Release', 'better_sqlite3.node');
+    const restoreSource =
+      backupOriginalNode ||
+      (fs.existsSync(cachedHostNode) && getPeMachineHex(cachedHostNode) === expectedHostMachine
+        ? cachedHostNode
+        : null);
+    if (restoreSource) {
       try {
-        replaceFileWithRetry(backupOriginalNode, nativeNodePath);
-        console.log('♻ تم استعادة better_sqlite3.node الافتراضي لبيئة التطوير والاختبارات.');
+        replaceFileWithRetry(restoreSource, nativeNodePath);
+        console.log(`♻ تم استعادة better_sqlite3.node (${hostArch} | Electron ABI v${abiVersion}) لبيئة التطوير والاختبارات.`);
       } catch (restoreErr) {
         console.warn('⚠️ تعذر استعادة better_sqlite3.node الافتراضي بسبب قفل مؤقت:', restoreErr.message);
       }
