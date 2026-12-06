@@ -323,6 +323,8 @@ export function PaymentModal({
           qty: item.qty,
           unit_price: item.unitPrice,
           discount_amount: item.discount || 0,
+          ...(item.serialId ? { serial_id: item.serialId } : {}),
+          ...(item.serialImei ? { serial_imei: item.serialImei } : {}),
         })),
         payments,
         discount_amount: discount || 0,

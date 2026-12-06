@@ -22,6 +22,9 @@ export interface SaleItem {
   unit_cost: number; // بالقروش (Snapshot)
   discount_amount: number; // بالقروش
   line_total: number; // بالقروش
+  serial_id?: number | null;
+  serial_imei?: string | null;
+  warranty_months?: number | null;
 }
 
 export interface Sale {

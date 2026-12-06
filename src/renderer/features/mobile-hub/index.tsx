@@ -21,6 +21,7 @@ import { useUser } from '../../lib/UserContext';
 import { useSystemat } from '../../lib/SystematContext';
 import { formatMoney } from '../../../shared/utils/money';
 import { sounds } from '../../lib/sounds';
+import { api } from '../../lib/api';
 
 const WALLET_LABELS: Record<string, string> = {
   vodafone_cash: 'فودافون كاش',
@@ -29,6 +30,22 @@ const WALLET_LABELS: Record<string, string> = {
   etisalat_cash: 'اتصالات كاش',
   we_pay: 'وي باي (WE Pay)',
   other: 'محفظة أخرى',
+};
+
+const SERIAL_STATUS_LABELS: Record<string, { label: string; badgeClass: string }> = {
+  in_stock: { label: 'متاح بالمخزن', badgeClass: 'badge badge-success' },
+  sold: { label: 'مباع', badgeClass: 'badge badge-neutral' },
+  in_repair: { label: 'في الصيانة', badgeClass: 'badge badge-warning' },
+  returned: { label: 'مرتجع / تالف', badgeClass: 'badge badge-danger' },
+  reserved: { label: 'محجوز', badgeClass: 'badge badge-info' },
+};
+
+const SERIAL_CONDITION_LABELS: Record<string, string> = {
+  new: 'جديد',
+  used_like_new: 'مستعمل كسر زيرو',
+  used_good: 'مستعمل بحالة جيدة',
+  used_fair: 'مستعمل مقبول',
+  used: 'مستعمل',
 };
 
 export function MobileHubScreen(): React.ReactElement {
@@ -60,7 +77,10 @@ export function MobileHubScreen(): React.ReactElement {
   const [deviceBrand, setDeviceBrand] = useState('Apple');
   const [deviceModel, setDeviceModel] = useState('');
   const [imei1, setImei1] = useState('');
+  const [imei2, setImei2] = useState('');
+  const [serialNo, setSerialNo] = useState('');
   const [deviceCond, setDeviceCond] = useState('مستعمل كسر زيرو');
+  const [usedNotes, setUsedNotes] = useState('');
   const [buyPriceStr, setBuyPriceStr] = useState('');
   const [sellPriceStr, setSellPriceStr] = useState('');
   const [deductCash, setDeductCash] = useState(true);
@@ -69,27 +89,36 @@ export function MobileHubScreen(): React.ReactElement {
 
   // Serials State
   const [serials, setSerials] = useState<any[]>([]);
+  const [isSerialModalOpen, setIsSerialModalOpen] = useState(false);
+  const [availableProducts, setAvailableProducts] = useState<any[]>([]);
+  const [serialVariantId, setSerialVariantId] = useState<string>('');
+  const [serialImei1, setSerialImei1] = useState('');
+  const [serialImei2, setSerialImei2] = useState('');
+  const [serialNumberInput, setSerialNumberInput] = useState('');
+  const [serialCondition, setSerialCondition] = useState<'new' | 'used_like_new' | 'used_good' | 'used_fair'>('new');
+  const [serialBattery, setSerialBattery] = useState('');
+  const [serialWarranty, setSerialWarranty] = useState('12');
+  const [serialNotes, setSerialNotes] = useState('');
 
-  const loadData = async () => {
+  const loadData = async (overrideQuery?: string) => {
     setIsLoading(true);
     try {
-      const electron = (window as any).electron;
-      if (!electron) return;
+      const q = (overrideQuery !== undefined ? overrideQuery : searchQuery).trim();
 
       if (activeTab === 'wallets') {
         const [listRes, sumRes] = await Promise.all([
-          electron.listWalletTransactions?.({ search: searchQuery || undefined, limit: 100 }),
-          electron.getWalletsSummary?.(),
+          api.listWalletTransactions?.({ search: q || undefined, limit: 100 }),
+          api.getWalletsSummary?.(),
         ]);
         if (listRes?.success) setWalletTxs(listRes.data || []);
         if (sumRes?.success) setWalletSummary(sumRes.data || null);
       } else if (activeTab === 'used') {
-        const res = await electron.listUsedPhonePurchases?.({ search: searchQuery || undefined, limit: 100 });
+        const res = await api.listUsedPhonePurchases?.({ search: q || undefined, limit: 100 });
         if (res?.success) setUsedList(res.data || []);
       } else {
-        const res = searchQuery.trim()
-          ? await electron.searchSerials?.(searchQuery.trim())
-          : await electron.listSerials?.({ limit: 100 });
+        const res = q
+          ? await api.searchSerials?.(q)
+          : await api.listSerials?.({ limit: 100 });
         if (res?.success) setSerials(res.data || []);
       }
     } catch (err: any) {
@@ -103,16 +132,102 @@ export function MobileHubScreen(): React.ReactElement {
     loadData();
   }, [activeTab]);
 
+  const openSerialModal = async () => {
+    setIsSerialModalOpen(true);
+    try {
+      const res = await api.searchProducts?.('', { limit: 200 });
+      if (res?.success && Array.isArray(res.data)) {
+        setAvailableProducts(res.data);
+        if (!serialVariantId && res.data[0]?.variants?.[0]?.id) {
+          setSerialVariantId(String(res.data[0].variants[0].id));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCreateSerial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const vId = parseInt(serialVariantId, 10);
+    if (!vId) {
+      toastError(bi('يرجى اختيار الصنف أولاً', 'Please select a product variant'));
+      return;
+    }
+    if (!serialImei1.trim()) {
+      toastError(bi('يرجى إدخال رقم IMEI الأساسي', 'Primary IMEI is required'));
+      return;
+    }
+    if (serialImei2.trim() && serialImei2.trim() === serialImei1.trim()) {
+      toastError(bi('رقم IMEI الثاني لا يمكن أن يطابق الأول', 'IMEI 2 cannot equal IMEI 1'));
+      return;
+    }
+    const batteryVal = serialBattery.trim() !== '' ? parseInt(serialBattery, 10) : null;
+    if (batteryVal !== null && (isNaN(batteryVal) || batteryVal < 0 || batteryVal > 100)) {
+      toastError(bi('نسبة البطارية يجب أن تكون بين 0 و 100', 'Battery health must be 0-100'));
+      return;
+    }
+    const warrantyVal = Math.max(0, parseInt(serialWarranty, 10) || 0);
+    try {
+      const res = await api.createSerial?.({
+        input: {
+          variantId: vId,
+          imei1: serialImei1.trim(),
+          imei2: serialImei2.trim() || undefined,
+          serialNo: serialNumberInput.trim() || undefined,
+          condition: serialCondition,
+          batteryHealth: batteryVal ?? undefined,
+          warrantyMonths: warrantyVal,
+          notes: serialNotes.trim() || undefined,
+        },
+        userId: currentUser?.id || 1,
+      });
+      if (!res?.success) throw new Error(res?.error || 'تعذر تسجيل السيريال');
+      sounds.playSaleSuccess();
+      toastSuccess(bi('تم تسجيل السيريال / IMEI في المخزون بنجاح', 'IMEI registered successfully'));
+      setIsSerialModalOpen(false);
+      setSerialImei1('');
+      setSerialImei2('');
+      setSerialNumberInput('');
+      setSerialBattery('');
+      setSerialWarranty('12');
+      setSerialNotes('');
+      loadData();
+    } catch (err: any) {
+      toastError(err?.message || 'تعذر تسجيل السيريال');
+    }
+  };
+
+  const handleChangeSerialStatus = async (serialId: number, nextStatus: string) => {
+    try {
+      const res = await api.updateSerialStatus?.({ id: serialId, status: nextStatus as any });
+      if (!res?.success) throw new Error(res?.error || 'تعذر تحديث حالة الجهاز');
+      sounds.playSuccess();
+      toastSuccess(bi('تم تحديث حالة الجهاز بنجاح', 'Device status updated'));
+      loadData();
+    } catch (err: any) {
+      toastError(err?.message || 'تعذر تحديث الحالة');
+    }
+  };
+
   const handleCreateWalletTx = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Math.round((parseFloat(walletAmountStr) || 0) * 100);
     const fee = Math.round((parseFloat(walletFeeStr) || 0) * 100);
     if (amt <= 0) {
-      toastError(bi('يرجى إدخال مبلغ صحيح', 'Enter a valid amount'));
+      toastError(bi('يرجى إدخال مبلغ صحيح أكبر من الصفر', 'Enter a valid amount'));
+      return;
+    }
+    if (fee < 0) {
+      toastError(bi('العمولة لا يمكن أن تكون سالبة', 'Fee cannot be negative'));
+      return;
+    }
+    if (walletTxType === 'cash_out' && fee > amt) {
+      toastError(bi('لا يمكن أن تتجاوز العمولة مبلغ السحب النقدي', 'Commission cannot exceed cash-out amount'));
       return;
     }
     try {
-      const res = await (window as any).electron?.createWalletTransaction?.({
+      const res = await api.createWalletTransaction?.({
         wallet_type: walletType,
         tx_type: walletTxType,
         customer_phone: walletPhone.trim() || null,
@@ -138,15 +253,30 @@ export function MobileHubScreen(): React.ReactElement {
     e.preventDefault();
     const buyPiasters = Math.round((parseFloat(buyPriceStr) || 0) * 100);
     const sellPiasters = Math.round((parseFloat(sellPriceStr) || 0) * 100);
+    if (buyPiasters <= 0) {
+      toastError(bi('يرجى إدخال سعر شراء صحيح أكبر من الصفر', 'Purchase price must be greater than 0'));
+      return;
+    }
+    if (sellPiasters < 0) {
+      toastError(bi('سعر البيع المقترح لا يمكن أن يكون سالباً', 'Suggested sale price cannot be negative'));
+      return;
+    }
+    if (imei2.trim() && imei2.trim() === imei1.trim()) {
+      toastError(bi('رقم IMEI الثاني لا يمكن أن يطابق الأول', 'IMEI 2 cannot equal IMEI 1'));
+      return;
+    }
     try {
-      const res = await (window as any).electron?.createUsedPhonePurchase?.({
+      const res = await api.createUsedPhonePurchase?.({
         seller_name: sellerName.trim(),
         seller_national_id: sellerNid.trim() || null,
         seller_phone: sellerPhone.trim(),
         device_brand: deviceBrand.trim(),
         device_model: deviceModel.trim(),
         imei_1: imei1.trim(),
+        imei_2: imei2.trim() || null,
+        serial_no: serialNo.trim() || null,
         device_condition: deviceCond.trim(),
+        notes: usedNotes.trim() || null,
         purchase_price: buyPiasters,
         suggested_sale_price: sellPiasters || buyPiasters,
         deduct_from_cash: deductCash,
@@ -162,6 +292,9 @@ export function MobileHubScreen(): React.ReactElement {
       setSellerPhone('');
       setDeviceModel('');
       setImei1('');
+      setImei2('');
+      setSerialNo('');
+      setUsedNotes('');
       setBuyPriceStr('');
       setSellPriceStr('');
       loadData();
@@ -223,7 +356,7 @@ export function MobileHubScreen(): React.ReactElement {
               icon={<Search size={14} />}
             />
           </div>
-          <Button variant="secondary" onClick={loadData} disabled={isLoading} style={{ height: 40, padding: '0 12px' }}>
+          <Button variant="secondary" onClick={() => loadData()} disabled={isLoading} style={{ height: 40, padding: '0 12px' }}>
             <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
           </Button>
           {activeTab === 'wallets' && (
@@ -236,6 +369,12 @@ export function MobileHubScreen(): React.ReactElement {
             <Button variant="primary" onClick={() => setIsUsedModalOpen(true)} style={{ height: 40 }}>
               <Plus size={16} />
               <span>{bi('عقد شراء جهاز مستعمل', 'New Trade-In')}</span>
+            </Button>
+          )}
+          {activeTab === 'serials' && (
+            <Button variant="primary" onClick={openSerialModal} style={{ height: 40 }}>
+              <Plus size={16} />
+              <span>{bi('تسجيل سيريال / IMEI جديد', 'Register IMEI')}</span>
             </Button>
           )}
         </div>
@@ -371,36 +510,76 @@ export function MobileHubScreen(): React.ReactElement {
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'right' }}>
             <thead>
               <tr style={{ background: 'var(--bg-surface-soft)', borderBottom: '1px solid var(--border-light)' }}>
-                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>المنتج</th>
-                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>IMEI 1</th>
-                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>الحالة</th>
-                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>الضمان (شهر)</th>
+                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>المنتج والحالة</th>
+                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>IMEI / السيريال</th>
+                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>حالة المخزون</th>
+                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>الضمان والفاتورة</th>
                 <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>تاريخ الإضافة</th>
+                <th style={{ padding: '12px 14px', fontSize: 12.5, color: 'var(--text-muted)', textAlign: 'center' }}>تغيير الحالة</th>
               </tr>
             </thead>
             <tbody>
               {serials.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={6} style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
                     لا توجد أرقام IMEI مسجلة حالياً
                   </td>
                 </tr>
               ) : (
-                serials.map((s) => (
-                  <tr key={s.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
-                    <td style={{ padding: '10px 14px', fontWeight: 700 }}>
-                      {s.productName || '---'} {s.variantName ? `(${s.variantName})` : ''}
-                    </td>
-                    <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontWeight: 700 }}>{s.imei1}</td>
-                    <td style={{ padding: '10px 14px' }}>
-                      <span className={s.status === 'in_stock' ? 'badge badge-success' : 'badge badge-neutral'}>
-                        {s.status === 'in_stock' ? 'متاح بالمخزن' : s.status === 'sold' ? 'مباع' : s.status}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px 14px' }}>{s.warrantyMonths || 0} شهر</td>
-                    <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-muted)' }}>{s.createdAt?.slice(0, 16)}</td>
-                  </tr>
-                ))
+                serials.map((s) => {
+                  const stInfo = SERIAL_STATUS_LABELS[s.status] || { label: s.status, badgeClass: 'badge badge-neutral' };
+                  const todayIso = new Date().toISOString().slice(0, 10);
+                  const isWarrantyActive = s.warrantyExpiresAt ? s.warrantyExpiresAt >= todayIso : null;
+                  return (
+                    <tr key={s.id} style={{ borderBottom: '1px solid var(--border-light)' }}>
+                      <td style={{ padding: '10px 14px' }}>
+                        <div style={{ fontWeight: 700 }}>
+                          {s.productName || '---'} {s.variantName && s.variantName !== 'الافتراضي' ? `(${s.variantName})` : ''}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {SERIAL_CONDITION_LABELS[s.condition] || s.condition}
+                          {s.batteryHealth != null ? ` • بطارية ${s.batteryHealth}%` : ''}
+                        </div>
+                      </td>
+                      <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontWeight: 700 }}>
+                        <div>{s.imei1}</div>
+                        {s.imei2 && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>IMEI2: {s.imei2}</div>}
+                        {s.serialNo && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>S/N: {s.serialNo}</div>}
+                      </td>
+                      <td style={{ padding: '10px 14px' }}>
+                        <span className={stInfo.badgeClass}>{stInfo.label}</span>
+                      </td>
+                      <td style={{ padding: '10px 14px', fontSize: 12 }}>
+                        <div style={{ fontWeight: 700 }}>{s.warrantyMonths || 0} شهر</div>
+                        {s.invoiceNo && (
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            فاتورة #{s.invoiceNo}{s.customerName ? ` • ${s.customerName}` : ''}
+                          </div>
+                        )}
+                        {s.warrantyExpiresAt && (
+                          <div style={{ fontSize: 11, fontWeight: 700, color: isWarrantyActive ? '#10B981' : '#EF4444' }}>
+                            {isWarrantyActive ? `ساري حتى ${s.warrantyExpiresAt}` : `منتهي (${s.warrantyExpiresAt})`}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-muted)' }}>{s.createdAt?.slice(0, 16)}</td>
+                      <td style={{ padding: '10px 14px', textAlign: 'center' }}>
+                        <select
+                          className="in"
+                          value={s.status}
+                          onChange={(e) => handleChangeSerialStatus(s.id, e.target.value)}
+                          style={{ height: 32, fontSize: 12, padding: '0 8px' }}
+                        >
+                          <option value="in_stock">متاح بالمخزن</option>
+                          <option value="reserved">محجوز</option>
+                          <option value="in_repair">في الصيانة</option>
+                          <option value="sold">مباع</option>
+                          <option value="returned">مرتجع / تالف</option>
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -435,9 +614,16 @@ export function MobileHubScreen(): React.ReactElement {
           </div>
           <Input placeholder="رقم محفظة / هاتف العميل" value={walletPhone} onChange={(e) => setWalletPhone(e.target.value)} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <Input type="number" step="any" placeholder="المبلغ الأساسي *" value={walletAmountStr} onChange={(e) => setWalletAmountStr(e.target.value)} required />
-            <Input type="number" step="any" placeholder="عمولة المحل" value={walletFeeStr} onChange={(e) => setWalletFeeStr(e.target.value)} />
+            <Input type="number" min="0" step="any" placeholder="المبلغ الأساسي *" value={walletAmountStr} onChange={(e) => setWalletAmountStr(e.target.value)} required />
+            <Input type="number" min="0" step="any" placeholder="عمولة المحل" value={walletFeeStr} onChange={(e) => setWalletFeeStr(e.target.value)} />
           </div>
+          {parseFloat(walletAmountStr) > 0 && (
+            <div style={{ padding: '8px 12px', borderRadius: 8, backgroundColor: 'var(--bg-app)', border: '1px dashed var(--border-light)', fontSize: 12, color: 'var(--text-secondary)' }}>
+              {walletTxType === 'cash_in'
+                ? `صافي ما يدخل الدرج النقدي: ${formatMoney(Math.round(((parseFloat(walletAmountStr) || 0) + Math.max(0, parseFloat(walletFeeStr) || 0)) * 100))}`
+                : `صافي ما يُصرف للعميل من الدرج: ${formatMoney(Math.max(0, Math.round(((parseFloat(walletAmountStr) || 0) - Math.max(0, parseFloat(walletFeeStr) || 0)) * 100)))}`}
+            </div>
+          )}
           <Input placeholder="ملاحظات / رقم المرجع" value={walletNotes} onChange={(e) => setWalletNotes(e.target.value)} />
           <Button type="submit" variant="primary" style={{ height: 44, marginTop: 6 }}>
             <CheckCircle2 size={16} />
@@ -466,12 +652,17 @@ export function MobileHubScreen(): React.ReactElement {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <Input placeholder="رقم IMEI الأساسي *" value={imei1} onChange={(e) => setImei1(e.target.value)} required />
+            <Input placeholder="رقم IMEI الثاني (اختياري)" value={imei2} onChange={(e) => setImei2(e.target.value)} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <Input placeholder="السيريال S/N (اختياري)" value={serialNo} onChange={(e) => setSerialNo(e.target.value)} />
             <Input placeholder="حالة الجهاز (بطارية، خدوش...)" value={deviceCond} onChange={(e) => setDeviceCond(e.target.value)} />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <Input type="number" step="any" placeholder="سعر الشراء *" value={buyPriceStr} onChange={(e) => setBuyPriceStr(e.target.value)} required />
-            <Input type="number" step="any" placeholder="سعر البيع المقترح" value={sellPriceStr} onChange={(e) => setSellPriceStr(e.target.value)} />
+            <Input type="number" min="0" step="any" placeholder="سعر الشراء *" value={buyPriceStr} onChange={(e) => setBuyPriceStr(e.target.value)} required />
+            <Input type="number" min="0" step="any" placeholder="سعر البيع المقترح" value={sellPriceStr} onChange={(e) => setSellPriceStr(e.target.value)} />
           </div>
+          <Input placeholder="ملاحظات إضافية (اختياري)" value={usedNotes} onChange={(e) => setUsedNotes(e.target.value)} />
           <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
               <input type="checkbox" checked={deductCash} onChange={(e) => setDeductCash(e.target.checked)} />
@@ -508,7 +699,13 @@ export function MobileHubScreen(): React.ReactElement {
             </p>
             <div style={{ padding: 12, borderRadius: 10, backgroundColor: 'var(--bg-app)', border: '1px solid var(--border-light)' }}>
               <div><strong>الجهاز:</strong> {contractPreview.device_brand} {contractPreview.device_model}</div>
-              <div><strong>رقم IMEI:</strong> <span style={{ fontFamily: 'monospace' }}>{contractPreview.imei_1}</span></div>
+              <div><strong>رقم IMEI 1:</strong> <span style={{ fontFamily: 'monospace' }}>{contractPreview.imei_1}</span></div>
+              {contractPreview.imei_2 && (
+                <div><strong>رقم IMEI 2:</strong> <span style={{ fontFamily: 'monospace' }}>{contractPreview.imei_2}</span></div>
+              )}
+              {contractPreview.serial_no && (
+                <div><strong>السيريال S/N:</strong> <span style={{ fontFamily: 'monospace' }}>{contractPreview.serial_no}</span></div>
+              )}
               <div><strong>الحالة:</strong> {contractPreview.device_condition || 'مستعمل'}</div>
               <div><strong>المبلغ المدفوع:</strong> {formatMoney(contractPreview.purchase_price)}</div>
               <div><strong>التاريخ:</strong> {contractPreview.created_at?.slice(0, 16)}</div>
@@ -526,6 +723,63 @@ export function MobileHubScreen(): React.ReactElement {
             </div>
           </div>
         )}
+      </Modal>
+      {/* مودال تسجيل سيريال / IMEI جديد */}
+      <Modal
+        isOpen={isSerialModalOpen}
+        onClose={() => setIsSerialModalOpen(false)}
+        title="تسجيل سيريال / IMEI لجهاز بالمخزون"
+        icon={<GlassIcon icon={ShieldCheck} size="sm" variant="brand" />}
+        width={520}
+      >
+        <form onSubmit={handleCreateSerial} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div>
+            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>الصنف المرتبط *</label>
+            <select
+              className="in"
+              value={serialVariantId}
+              onChange={(e) => setSerialVariantId(e.target.value)}
+              style={{ width: '100%', height: 42 }}
+              required
+            >
+              <option value="">-- اختر الهاتف / الجهاز --</option>
+              {availableProducts.flatMap((p: any) =>
+                (p.variants || []).map((v: any) => (
+                  <option key={v.id} value={v.id}>
+                    {p.name_ar} {v.name && v.name !== 'الافتراضي' ? `(${v.name})` : ''} — متاح: {v.total_stock ?? 0}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <Input placeholder="رقم IMEI الأساسي *" value={serialImei1} onChange={(e) => setSerialImei1(e.target.value)} required />
+            <Input placeholder="رقم IMEI الثاني (اختياري)" value={serialImei2} onChange={(e) => setSerialImei2(e.target.value)} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <Input placeholder="السيريال S/N (اختياري)" value={serialNumberInput} onChange={(e) => setSerialNumberInput(e.target.value)} />
+            <select
+              className="in"
+              value={serialCondition}
+              onChange={(e) => setSerialCondition(e.target.value as any)}
+              style={{ width: '100%', height: 42 }}
+            >
+              <option value="new">جديد</option>
+              <option value="used_like_new">مستعمل كسر زيرو</option>
+              <option value="used_good">مستعمل بحالة جيدة</option>
+              <option value="used_fair">مستعمل مقبول</option>
+            </select>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <Input type="number" min="0" max="100" placeholder="نسبة البطارية % (اختياري)" value={serialBattery} onChange={(e) => setSerialBattery(e.target.value)} />
+            <Input type="number" min="0" placeholder="فترة الضمان (بالشهور)" value={serialWarranty} onChange={(e) => setSerialWarranty(e.target.value)} />
+          </div>
+          <Input placeholder="ملاحظات (اختياري)" value={serialNotes} onChange={(e) => setSerialNotes(e.target.value)} />
+          <Button type="submit" variant="primary" style={{ height: 44, marginTop: 6 }}>
+            <CheckCircle2 size={16} />
+            <span>حفظ السيريال / IMEI</span>
+          </Button>
+        </form>
       </Modal>
     </div>
   );

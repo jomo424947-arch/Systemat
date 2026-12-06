@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Wrench,
   X,
@@ -81,6 +81,24 @@ export function NewRepairModal({
   const [warrantyDays, setWarrantyDays] = useState('30');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await api.getSettings?.();
+        const defDays = res?.data?.warranty_default_days;
+        if (mounted && defDays !== undefined && defDays !== null && String(defDays).trim() !== '') {
+          setWarrantyDays(String(defDays));
+        }
+      } catch {
+        // fallback to 30
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // حسابات حية
   const estimatedCost = estimatedCostPounds ? Math.round(parseFloat(estimatedCostPounds) * 100) : 0;

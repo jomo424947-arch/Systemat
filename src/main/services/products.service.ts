@@ -964,12 +964,20 @@ export class ProductsService {
   }
 
   /**
-   * البحث عن منتج بواسطة الباركود (مخصص لشاشة البيع POS)
-   * يرجع تفاصيل المنتج + الـ Variant المطابق + الرصيد المتاح
+   * البحث عن منتج بواسطة الباركود أو رقم السيريال/IMEI (مخصص لشاشة البيع POS)
+   * يرجع تفاصيل المنتج + الـ Variant المطابق + الرصيد المتاح + بيانات السيريال إن طابق IMEI
    */
   async getProductByBarcode(barcode: string): Promise<ProductLookupResult | null> {
     const db = this.getDb();
     const cleanBarcode = barcode.trim();
+    if (!cleanBarcode) return null;
+
+    const serialStatusAr: Record<string, string> = {
+      sold: 'مباع بالفعل',
+      in_repair: 'في الصيانة',
+      reserved: 'محجوز',
+      returned: 'مرتجع / تالف',
+    };
 
     const row = db
       .prepare(`
@@ -984,25 +992,139 @@ export class ProductsService {
       `)
       .get(cleanBarcode) as { barcode: string; variant_id: number; product_id: number } | undefined;
 
-    if (!row) {
-      return null;
+    if (row) {
+      let matchedSerial: ProductLookupResult['matched_serial'] = undefined;
+      try {
+        const serialRow = db
+          .prepare(`
+            SELECT id, variant_id, imei_1, imei_2, serial_no, status, warranty_months, condition, battery_health
+            FROM device_serials
+            WHERE imei_1 = ? OR imei_2 = ? OR serial_no = ?
+            LIMIT 1
+          `)
+          .get(cleanBarcode, cleanBarcode, cleanBarcode) as
+          | {
+              id: number;
+              variant_id: number;
+              imei_1: string;
+              imei_2: string | null;
+              serial_no: string | null;
+              status: string;
+              warranty_months: number;
+              condition: string;
+              battery_health: number | null;
+            }
+          | undefined;
+
+        if (serialRow) {
+          if (serialRow.status !== 'in_stock') {
+            throw new Error(
+              `هذا الجهاز (${serialRow.imei_1}) غير متاح للبيع حالياً — الحالة: ${serialStatusAr[serialRow.status] || serialRow.status}`
+            );
+          }
+          if (serialRow.variant_id === row.variant_id) {
+            matchedSerial = {
+              id: serialRow.id,
+              imei1: serialRow.imei_1,
+              imei2: serialRow.imei_2 ?? null,
+              serialNo: serialRow.serial_no ?? null,
+              warrantyMonths: serialRow.warranty_months ?? 12,
+              condition: serialRow.condition ?? 'new',
+              batteryHealth: serialRow.battery_health ?? null,
+              status: serialRow.status,
+            };
+          }
+        }
+      } catch (err: any) {
+        if (err?.message?.includes('غير متاح للبيع')) throw err;
+      }
+
+      const fullProduct = this.getProductDetails(row.product_id);
+      const matchedVariant = fullProduct.variants.find((v) => v.id === row.variant_id);
+
+      if (!matchedVariant) {
+        return null;
+      }
+
+      return {
+        product: fullProduct,
+        variant: matchedVariant,
+        matched_barcode: cleanBarcode,
+        category_name: fullProduct.category_name,
+        brand_name: fullProduct.brand_name,
+        available_stock: matchedVariant.total_stock,
+        matched_serial: matchedSerial,
+      };
     }
 
-    const fullProduct = this.getProductDetails(row.product_id);
-    const matchedVariant = fullProduct.variants.find((v) => v.id === row.variant_id);
+    // البحث في سجل السيريالات / IMEI في حال مسح الكاشير سيريال هاتف مباشرة
+    try {
+      const serialRow = db
+        .prepare(`
+          SELECT
+            ds.id, ds.variant_id, ds.imei_1, ds.imei_2, ds.serial_no,
+            ds.status, ds.warranty_months, ds.condition, ds.battery_health,
+            v.product_id, v.is_active AS variant_active, p.is_active AS product_active
+          FROM device_serials ds
+          JOIN product_variants v ON ds.variant_id = v.id
+          JOIN products p ON v.product_id = p.id
+          WHERE ds.imei_1 = ? OR ds.imei_2 = ? OR ds.serial_no = ?
+          LIMIT 1
+        `)
+        .get(cleanBarcode, cleanBarcode, cleanBarcode) as
+        | {
+            id: number;
+            variant_id: number;
+            imei_1: string;
+            imei_2: string | null;
+            serial_no: string | null;
+            status: string;
+            warranty_months: number;
+            condition: string;
+            battery_health: number | null;
+            product_id: number;
+            variant_active: number;
+            product_active: number;
+          }
+        | undefined;
 
-    if (!matchedVariant) {
+      if (!serialRow) return null;
+
+      if (serialRow.status !== 'in_stock') {
+        throw new Error(
+          `هذا الجهاز (${serialRow.imei_1}) غير متاح للبيع حالياً — الحالة: ${serialStatusAr[serialRow.status] || serialRow.status}`
+        );
+      }
+      if (!serialRow.product_active || !serialRow.variant_active) {
+        return null;
+      }
+
+      const fullProduct = this.getProductDetails(serialRow.product_id);
+      const matchedVariant = fullProduct.variants.find((v) => v.id === serialRow.variant_id);
+      if (!matchedVariant) return null;
+
+      return {
+        product: fullProduct,
+        variant: matchedVariant,
+        matched_barcode: cleanBarcode,
+        category_name: fullProduct.category_name,
+        brand_name: fullProduct.brand_name,
+        available_stock: matchedVariant.total_stock,
+        matched_serial: {
+          id: serialRow.id,
+          imei1: serialRow.imei_1,
+          imei2: serialRow.imei_2 ?? null,
+          serialNo: serialRow.serial_no ?? null,
+          warrantyMonths: serialRow.warranty_months ?? 12,
+          condition: serialRow.condition ?? 'new',
+          batteryHealth: serialRow.battery_health ?? null,
+          status: serialRow.status,
+        },
+      };
+    } catch (err: any) {
+      if (err?.message?.includes('غير متاح للبيع')) throw err;
       return null;
     }
-
-    return {
-      product: fullProduct,
-      variant: matchedVariant,
-      matched_barcode: cleanBarcode,
-      category_name: fullProduct.category_name,
-      brand_name: fullProduct.brand_name,
-      available_stock: matchedVariant.total_stock,
-    };
   }
 
   /**
@@ -1070,6 +1192,11 @@ export class ProductsService {
       // إرجاع الأصناف النشطة فقط افتراضياً واستبعاد المحذوف والمؤرشف
       whereClauses.push('p.is_active = 1');
     }
+
+    // استبعاد صنف خدمات الصيانة الداخلي (REPAIR-SRV) من قوائم البيع والمنتجات وقطع الغيار
+    whereClauses.push(
+      "NOT EXISTS (SELECT 1 FROM product_variants pv_sys WHERE pv_sys.product_id = p.id AND pv_sys.sku = 'REPAIR-SRV')"
+    );
 
     const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 

@@ -156,13 +156,20 @@ export function InvoiceReceiptModal({
     onClose();
   };
 
-  // طريقة الدفع
+  // طريقة الدفع (دعم كافة الوسائل والدفع المختلط)
   const getPaymentMethodLabel = () => {
-    const methods = payments.map((p) => p.method);
-    if (methods.includes('cash') && methods.includes('card')) return 'دفع مختلط (كاش + فيزا)';
-    if (methods.includes('card')) return 'بطاقة مصرفية / شبكة';
-    if (methods.includes('wallet')) return 'محفظة إلكترونية';
-    return 'نقدي (كاش)';
+    const uniqueMethods = Array.from(new Set(payments.map((p) => p.method)));
+    if (uniqueMethods.length === 0) return 'نقدي (كاش)';
+    const labels: Record<string, string> = {
+      cash: 'نقدي (كاش)',
+      card: 'بطاقة مصرفية / شبكة',
+      wallet: 'محفظة إلكترونية',
+      credit: 'آجل (على الحساب)',
+    };
+    if (uniqueMethods.length > 1) {
+      return `دفع مختلط (${uniqueMethods.map((m) => labels[m] || m).join(' + ')})`;
+    }
+    return labels[uniqueMethods[0]] || uniqueMethods[0];
   };
 
   return (
@@ -438,6 +445,21 @@ export function InvoiceReceiptModal({
                             ▫ {it.variant_name}
                           </div>
                         )}
+                        {it.serial_imei && (
+                          <div
+                            style={{
+                              fontSize: 9.5,
+                              color: '#374151',
+                              fontFamily: 'monospace',
+                              marginTop: 2,
+                              direction: 'ltr',
+                              textAlign: 'right',
+                            }}
+                          >
+                            IMEI: {it.serial_imei}
+                            {it.warranty_months ? ` | ضمان ${it.warranty_months} شهر` : ''}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: '6px 4px', textAlign: 'center', fontWeight: 700, verticalAlign: 'top' }}>
                         {it.qty}
@@ -535,6 +557,20 @@ export function InvoiceReceiptModal({
                     >
                       <span>المتبقي للعميل (الفكة):</span>
                       <span>{formatMoney(changeDue)}</span>
+                    </div>
+                  )}
+
+                  {sale.notes && sale.notes.trim() && (
+                    <div
+                      style={{
+                        fontSize: 10,
+                        color: '#4B5563',
+                        borderTop: '1px dotted #D1D5DB',
+                        marginTop: 4,
+                        paddingTop: 4,
+                      }}
+                    >
+                      <strong>ملاحظات:</strong> {sale.notes.trim()}
                     </div>
                   )}
                 </div>

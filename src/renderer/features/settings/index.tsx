@@ -164,7 +164,12 @@ export function SettingsScreen(): React.ReactElement {
             if (map.decimal_places !== undefined) setDecimalPlaces(String(map.decimal_places));
             if (map.tax_rate !== undefined) setTaxRate(String(map.tax_rate));
             if (map.max_cashier_discount !== undefined) setMaxCashierDiscount(String(map.max_cashier_discount));
-            if (map.max_cashier_expense_limit !== undefined) setMaxCashierExpenseLimit(String(map.max_cashier_expense_limit));
+            if (map.max_cashier_expense_limit !== undefined) {
+              const rawPiasters = Number(map.max_cashier_expense_limit);
+              setMaxCashierExpenseLimit(
+                Number.isFinite(rawPiasters) ? String(Number((rawPiasters / 100).toFixed(2))) : '100'
+              );
+            }
             if (map.allow_zero_stock_sale !== undefined) setAllowZeroStockSale(String(map.allow_zero_stock_sale));
             if (map.barcode_scan_increase_qty !== undefined) setBarcodeScanIncreaseQty(String(map.barcode_scan_increase_qty));
 
@@ -276,7 +281,7 @@ export function SettingsScreen(): React.ReactElement {
         { key: 'decimal_places', value: String(decNum) },
         { key: 'tax_rate', value: String(Math.max(0, Math.min(100, Number(taxRate) || 0))) },
         { key: 'max_cashier_discount', value: String(Math.max(0, Math.min(100, Number(maxCashierDiscount) || 0))) },
-        { key: 'max_cashier_expense_limit', value: String(Math.max(0, Number(maxCashierExpenseLimit) || 0)) },
+        { key: 'max_cashier_expense_limit', value: String(Math.round(Math.max(0, Number(maxCashierExpenseLimit) || 0) * 100)) },
         { key: 'allow_zero_stock_sale', value: allowZeroStockSale },
         { key: 'barcode_scan_increase_qty', value: barcodeScanIncreaseQty },
       ],

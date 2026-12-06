@@ -220,6 +220,18 @@ export class ReturnsService {
             `مرتجع بيع #${returnId} لفاتورة #${sale.invoice_no}`
           );
         }
+
+        // تحرير أي سيريال/IMEI مرتبط ببند الفاتورة المرتجع
+        try {
+          const nextSerialStatus = item.condition === 'good' ? 'in_stock' : 'returned';
+          db.prepare(`
+            UPDATE device_serials
+            SET status = ?, sale_item_id = NULL, updated_at = datetime('now')
+            WHERE sale_item_id = ?
+          `).run(nextSerialStatus, item.saleItemId);
+        } catch {
+          // تجاهل في قواعد البيانات المعزولة بدون جدول device_serials
+        }
       }
 
       // 6. تنفيذ طريقة الرد المالي
@@ -533,6 +545,18 @@ export class ReturnsService {
           input.user_id,
           `مرتجع استبدال #${returnId}`
         );
+      }
+
+      // تحرير أي سيريال/IMEI مرتبط ببند الفاتورة المستبدل
+      try {
+        const nextSerialStatus = item.condition === 'good' ? 'in_stock' : 'returned';
+        db.prepare(`
+          UPDATE device_serials
+          SET status = ?, sale_item_id = NULL, updated_at = datetime('now')
+          WHERE sale_item_id = ?
+        `).run(nextSerialStatus, item.saleItemId);
+      } catch {
+        // تجاهل في قواعد البيانات المعزولة بدون جدول device_serials
       }
     }
 

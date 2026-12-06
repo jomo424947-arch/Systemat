@@ -543,13 +543,13 @@ export class ReportsService {
       `)
       .get(filter.startDate, filter.endDate) as { total: number };
 
-    // 5. مرتجعات النقد للزبائن (مع استبعاد عكس الفواتير الملغاة لأن مبيعات النقد تستبعد الملغاة مسبقاً)
+    // 5. مرتجعات النقد للزبائن (مع استبعاد عكس الفواتير الملغاة وعربون الصيانة الملغاة لأن مبيعات النقد تستبعد الملغاة مسبقاً)
     const refundsRow = db
       .prepare(`
         SELECT COALESCE(SUM(ABS(amount)), 0) AS total
         FROM cash_movements
         WHERE type = 'refund'
-          AND (ref_type IS NULL OR ref_type != 'sale_void')
+          AND (ref_type IS NULL OR ref_type NOT IN ('sale_void', 'repair_cancel'))
           AND date(created_at) >= ? AND date(created_at) <= ?
       `)
       .get(filter.startDate, filter.endDate) as { total: number };
@@ -573,12 +573,12 @@ export class ReportsService {
       `)
       .get(filter.startDate, filter.endDate) as { total: number };
 
-    // 8. مشتريات بضاعة نقدية من الدرج
+    // 8. مشتريات بضاعة وهواتف مستعملة نقدية من الدرج
     const cashPurchasesRow = db
       .prepare(`
         SELECT COALESCE(SUM(ABS(amount)), 0) AS total
         FROM cash_movements
-        WHERE type = 'withdrawal' AND ref_type = 'purchase'
+        WHERE type = 'withdrawal' AND ref_type IN ('purchase', 'used_phone_purchase')
           AND date(created_at) >= ? AND date(created_at) <= ?
       `)
       .get(filter.startDate, filter.endDate) as { total: number };
@@ -599,7 +599,7 @@ export class ReportsService {
         SELECT COALESCE(SUM(ABS(amount)), 0) AS total
         FROM cash_movements
         WHERE type = 'withdrawal'
-          AND (ref_type IS NULL OR ref_type NOT IN ('supplier_payment', 'purchase', 'wallet_cash_out'))
+          AND (ref_type IS NULL OR ref_type NOT IN ('supplier_payment', 'purchase', 'used_phone_purchase', 'wallet_cash_out'))
           AND date(created_at) >= ? AND date(created_at) <= ?
       `)
       .get(filter.startDate, filter.endDate) as { total: number };

@@ -13,6 +13,7 @@ import {
   Calendar,
   User,
   ShoppingBag,
+  Smartphone,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
@@ -81,8 +82,14 @@ export function InvoicesScreen(): React.ReactElement {
   };
 
   const getMethodBadge = (sale: Sale) => {
-    const methods = sale.payments?.map((p) => p.method) || [];
-    if (methods.includes('cash') && methods.includes('card')) {
+    const uniqueMethods = Array.from(new Set((sale.payments || []).map((p) => p.method)));
+    const methodLabels: Record<string, string> = {
+      cash: 'كاش',
+      card: 'فيزا',
+      wallet: 'محفظة',
+      credit: 'آجل',
+    };
+    if (uniqueMethods.length > 1) {
       return (
         <span
           style={{
@@ -99,11 +106,12 @@ export function InvoicesScreen(): React.ReactElement {
           }}
         >
           <Layers size={13} />
-          <span>مختلط (كاش + فيزا)</span>
+          <span>مختلط ({uniqueMethods.map((m) => methodLabels[m] || m).join(' + ')})</span>
         </span>
       );
     }
-    if (methods.includes('card')) {
+    const singleMethod = uniqueMethods[0] || 'cash';
+    if (singleMethod === 'card') {
       return (
         <span
           style={{
@@ -121,6 +129,48 @@ export function InvoicesScreen(): React.ReactElement {
         >
           <CreditCard size={13} />
           <span>بطاقة / فيزا</span>
+        </span>
+      );
+    }
+    if (singleMethod === 'wallet') {
+      return (
+        <span
+          style={{
+            backgroundColor: 'rgba(245, 158, 11, 0.15)',
+            color: '#F59E0B',
+            border: '1px solid rgba(245, 158, 11, 0.3)',
+            padding: '3px 8px',
+            borderRadius: 6,
+            fontSize: 12,
+            fontWeight: 700,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+          }}
+        >
+          <Smartphone size={13} />
+          <span>محفظة إلكترونية</span>
+        </span>
+      );
+    }
+    if (singleMethod === 'credit') {
+      return (
+        <span
+          style={{
+            backgroundColor: 'rgba(239, 68, 68, 0.15)',
+            color: '#EF4444',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+            padding: '3px 8px',
+            borderRadius: 6,
+            fontSize: 12,
+            fontWeight: 700,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+          }}
+        >
+          <FileText size={13} />
+          <span>آجل (دين)</span>
         </span>
       );
     }
@@ -147,11 +197,15 @@ export function InvoicesScreen(): React.ReactElement {
 
   const filteredSales = sales.filter((s) => {
     const isRepair = s.notes?.includes('صيانة') || s.notes?.includes('REP-');
+    const q = searchQuery.trim().toLowerCase();
 
     const matchQuery =
-      s.invoice_no?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      String(s.seq_no).includes(searchQuery) ||
-      (s.notes && s.notes.toLowerCase().includes(searchQuery.toLowerCase()));
+      !q ||
+      s.invoice_no?.toLowerCase().includes(q) ||
+      String(s.seq_no).includes(q) ||
+      (s.notes && s.notes.toLowerCase().includes(q)) ||
+      (s.customer_name && s.customer_name.toLowerCase().includes(q)) ||
+      (s.customer_phone && s.customer_phone.includes(q));
 
     const matchStatus = statusFilter === 'all' || s.status === statusFilter;
 
@@ -237,7 +291,7 @@ export function InvoicesScreen(): React.ReactElement {
         <div className="resp-toolbar-wrap" style={{ display: 'flex', gap: 10, alignItems: 'center', flex: 1, flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 200px', minWidth: 180, maxWidth: 320 }}>
             <Input
-              placeholder="بحث برقم الفاتورة..."
+              placeholder="بحث برقم الفاتورة أو اسم العميل أو الهاتف..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               icon={<Search size={15} />}
@@ -277,6 +331,8 @@ export function InvoicesScreen(): React.ReactElement {
             <option value="all">جميع طرق الدفع</option>
             <option value="cash">نقدي (كاش)</option>
             <option value="card">بطاقة / فيزا</option>
+            <option value="wallet">محفظة إلكترونية</option>
+            <option value="credit">آجل (دين)</option>
           </select>
         </div>
 

@@ -19,6 +19,10 @@ export interface DeviceSerial {
   status: DeviceSerialStatus;
   warrantyMonths: number;
   saleItemId?: number | null;
+  soldAt?: string | null;
+  invoiceNo?: string | null;
+  customerName?: string | null;
+  warrantyExpiresAt?: string | null;
   notes?: string | null;
   createdAt: string;
 }

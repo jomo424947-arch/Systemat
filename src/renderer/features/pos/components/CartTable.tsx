@@ -128,10 +128,28 @@ function CartTableComponent({
                       </span>
                     )}
                   </div>
-                  {(item.variantName || (compact && item.barcode) || (item.withdrawalDays && item.withdrawalDays > 0)) && (
+                  {(item.variantName || item.serialImei || (compact && item.barcode) || (item.withdrawalDays && item.withdrawalDays > 0)) && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                       {item.variantName && <span>{item.variantName}</span>}
-                      {compact && item.barcode && (
+                      {item.serialImei && (
+                        <span
+                          style={{
+                            fontFamily: 'monospace',
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            color: '#10B981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                            border: '1px solid rgba(16, 185, 129, 0.35)',
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                            direction: 'ltr',
+                          }}
+                        >
+                          IMEI: {item.serialImei}
+                          {item.warrantyMonths ? ` • ضمان ${item.warrantyMonths}ش` : ''}
+                        </span>
+                      )}
+                      {compact && item.barcode && !item.serialImei && (
                         <span style={{ fontFamily: 'monospace', fontSize: 10, opacity: 0.8 }}>
                           {item.barcode}
                         </span>
@@ -206,11 +224,13 @@ function CartTableComponent({
                     <button
                       type="button"
                       onClick={() => onUpdateQty?.(item.id, item.qty + 1)}
-                      disabled={item.availableStock !== undefined && item.qty >= item.availableStock}
+                      disabled={Boolean(item.serialImei) || (item.availableStock !== undefined && item.qty >= item.availableStock)}
                       title={
-                        item.availableStock !== undefined && item.qty >= item.availableStock
-                          ? 'وصلت للحد الأقصى للمخزون المتوفر'
-                          : 'زيادة الكمية'
+                        item.serialImei
+                          ? 'الأجهزة المسلسلة برقم IMEI تُباع قطعة واحدة لكل سيريال'
+                          : item.availableStock !== undefined && item.qty >= item.availableStock
+                            ? 'وصلت للحد الأقصى للمخزون المتوفر'
+                            : 'زيادة الكمية'
                       }
                       style={{
                         width: compact ? 24 : 28,
@@ -218,18 +238,18 @@ function CartTableComponent({
                         borderRadius: 6,
                         border: '1px solid var(--border-light)',
                         background:
-                          item.availableStock !== undefined && item.qty >= item.availableStock
+                          Boolean(item.serialImei) || (item.availableStock !== undefined && item.qty >= item.availableStock)
                             ? 'var(--bg-surface)'
                             : 'var(--bg-app)',
                         cursor:
-                          item.availableStock !== undefined && item.qty >= item.availableStock
+                          Boolean(item.serialImei) || (item.availableStock !== undefined && item.qty >= item.availableStock)
                             ? 'not-allowed'
                             : 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         color:
-                          item.availableStock !== undefined && item.qty >= item.availableStock
+                          Boolean(item.serialImei) || (item.availableStock !== undefined && item.qty >= item.availableStock)
                             ? 'var(--text-muted)'
                             : 'var(--text-secondary)',
                       }}

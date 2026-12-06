@@ -447,10 +447,11 @@ export class RepairsService {
         const srvItem = this.ensureRepairServiceItem(db);
         db.prepare(`
           INSERT INTO sale_items (
-            sale_id, variant_id, batch_id, product_name, variant_name,
-            qty, unit_price, unit_cost, discount_amount, line_total
-          ) VALUES (?, ?, ?, ?, ?, 1, ?, 0, 0, ?)
+            uuid, sale_id, variant_id, batch_id, product_name, variant_name,
+            qty, unit_price, unit_cost, discount_amount, line_total, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0, 0, ?, datetime('now'))
         `).run(
+          crypto.randomUUID(),
           depositSaleId,
           srvItem.variantId,
           srvItem.batchId,
@@ -462,9 +463,9 @@ export class RepairsService {
 
         // إدراج الدفع
         db.prepare(`
-          INSERT INTO sale_payments (sale_id, method, amount)
-          VALUES (?, ?, ?)
-        `).run(depositSaleId, depositMethod, depositAmount);
+          INSERT INTO sale_payments (uuid, sale_id, method, amount, updated_at)
+          VALUES (?, ?, ?, ?, datetime('now'))
+        `).run(crypto.randomUUID(), depositSaleId, depositMethod, depositAmount);
       }
 
       // 3. إدراج أمر الصيانة في الجدول
@@ -475,14 +476,14 @@ export class RepairsService {
           imei_serial, passcode_pattern, reported_issue, inspection_notes,
           device_condition, received_accessories, estimated_cost, deposit_amount,
           labor_cost, parts_cost, total_cost, paid_amount, status, warranty_days,
-          deposit_invoice_id, deposit_method, notes, created_at
+          deposit_invoice_id, deposit_method, notes, created_at, updated_at
         ) VALUES (
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, ?, ?, ?,
           ?, 0, ?, ?, 'received', ?,
-          ?, ?, ?, datetime('now')
+          ?, ?, ?, datetime('now'), datetime('now')
         )
       `);
 
@@ -522,9 +523,10 @@ export class RepairsService {
       if (depositSaleId && depositMethod === 'cash' && effectiveShiftId) {
         db.prepare(`
           INSERT INTO cash_movements (
-            shift_id, user_id, type, amount, ref_type, ref_id, note, created_at
-          ) VALUES (?, ?, 'sale', ?, 'repair_deposit', ?, ?, datetime('now'))
+            uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at
+          ) VALUES (?, ?, ?, 'sale', ?, 'repair_deposit', ?, ?, datetime('now'), datetime('now'))
         `).run(
+          crypto.randomUUID(),
           effectiveShiftId,
           effectiveUserId,
           depositAmount,
@@ -540,9 +542,9 @@ export class RepairsService {
           : 'استلام الجهاز المبدئي (بدون عربون)';
 
       db.prepare(`
-        INSERT INTO repair_status_logs (repair_id, old_status, new_status, user_id, note, created_at)
-        VALUES (?, NULL, 'received', ?, ?, datetime('now'))
-      `).run(newId, effectiveUserId, logNote);
+        INSERT INTO repair_status_logs (uuid, repair_id, old_status, new_status, user_id, note, created_at, updated_at)
+        VALUES (?, ?, NULL, 'received', ?, ?, datetime('now'), datetime('now'))
+      `).run(crypto.randomUUID(), newId, effectiveUserId, logNote);
 
       return newId;
     })();
@@ -584,22 +586,33 @@ export class RepairsService {
       return existing;
     }
 
+    if (existing.status === 'cancelled') {
+      throw new Error('لا يمكن تسليم أو محاسبة أمر صيانة تم إلغاؤه مسبقاً');
+    }
+
     const effectiveUserId = this.resolveUserId(db, input.userId);
     const effectiveShiftId = this.resolveShiftId(db, input.shiftId, effectiveUserId);
     const resolvedCustomerId = this.resolveCustomerId(db, existing.customerId);
 
     const paymentMethod = input.paymentMethod || 'cash';
-    const discountAmount = Math.max(0, input.discountAmount ?? 0);
+    const discountAmount = Math.max(0, Math.round(input.discountAmount ?? 0));
     const finalLaborCost =
       input.finalLaborCost !== undefined
-        ? Math.max(0, input.finalLaborCost)
+        ? Math.max(0, Math.round(input.finalLaborCost))
         : (existing.laborCost > 0 ? existing.laborCost : Math.max(0, existing.totalCost - existing.partsCost));
     const totalCost = Math.max(0, finalLaborCost + existing.partsCost - discountAmount);
     const remainingAmount = Math.max(0, totalCost - existing.paidAmount);
+    const overpaymentRefund = Math.max(0, existing.paidAmount - totalCost);
 
     db.transaction(() => {
       let deliverySaleId: number | null = null;
       let deliveryInvoiceNo: string | null = null;
+
+      // حساب التكلفة الحقيقية لقطع الغيار المستخدمة
+      const partsCostRow = db
+        .prepare('SELECT COALESCE(SUM(qty * unit_cost), 0) as total_parts_cost FROM repair_parts WHERE repair_id = ?')
+        .get(existing.id) as { total_parts_cost: number };
+      const partsTotalCost = partsCostRow?.total_parts_cost ?? 0;
 
       // إصدار فاتورة تسوية للمبلغ المتبقي إن وجد
       if (remainingAmount > 0) {
@@ -623,13 +636,14 @@ export class RepairsService {
         const saleUuid = crypto.randomUUID();
 
         const saleNote = `تسليم ومحاسبة صيانة [${existing.repairCode}] - عميل: ${existing.customerName} (${existing.customerPhone}) - جهاز: ${existing.deviceBrand} ${existing.deviceModel} - الإجمالي: ${totalCost / 100} ج.م - المسدد مسبقاً: ${existing.paidAmount / 100} ج.م - المسدد الآن: ${remainingAmount / 100} ج.م`;
+        const deliverySubtotal = remainingAmount + discountAmount;
 
         const saleRes = db
           .prepare(`
             INSERT INTO sales (
               uuid, seq_no, invoice_no, user_id, shift_id, customer_id,
-              subtotal, discount_amount, tax_amount, total, status, notes, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 'completed', ?, datetime('now'))
+              subtotal, discount_amount, tax_amount, total, status, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'completed', ?, datetime('now'), datetime('now'))
           `)
           .run(
             saleUuid,
@@ -638,49 +652,47 @@ export class RepairsService {
             effectiveUserId,
             effectiveShiftId ?? null,
             resolvedCustomerId ?? null,
-            remainingAmount,
+            deliverySubtotal,
+            discountAmount,
             remainingAmount,
             saleNote
           );
         deliverySaleId = Number(saleRes.lastInsertRowid);
 
-        // حساب التكلفة الحقيقية لقطع الغيار المستخدمة
-        const partsCostRow = db
-          .prepare('SELECT COALESCE(SUM(qty * unit_cost), 0) as total_parts_cost FROM repair_parts WHERE repair_id = ?')
-          .get(existing.id) as { total_parts_cost: number };
-        const partsTotalCost = partsCostRow?.total_parts_cost ?? 0;
-
         // إدراج بند الفاتورة مع التكلفة الحقيقية
         const srvItem = this.ensureRepairServiceItem(db);
         db.prepare(`
           INSERT INTO sale_items (
-            sale_id, variant_id, batch_id, product_name, variant_name,
-            qty, unit_price, unit_cost, discount_amount, line_total
-          ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, 0, ?)
+            uuid, sale_id, variant_id, batch_id, product_name, variant_name,
+            qty, unit_price, unit_cost, discount_amount, line_total, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, datetime('now'))
         `).run(
+          crypto.randomUUID(),
           deliverySaleId,
           srvItem.variantId,
           srvItem.batchId,
           `تسوية ومتبقي صيانة [${existing.repairCode}]`,
           `${existing.deviceBrand} ${existing.deviceModel}`,
-          remainingAmount,
+          deliverySubtotal,
           partsTotalCost,
+          discountAmount,
           remainingAmount
         );
 
         // إدراج الدفع
         db.prepare(`
-          INSERT INTO sale_payments (sale_id, method, amount)
-          VALUES (?, ?, ?)
-        `).run(deliverySaleId, paymentMethod, remainingAmount);
+          INSERT INTO sale_payments (uuid, sale_id, method, amount, updated_at)
+          VALUES (?, ?, ?, ?, datetime('now'))
+        `).run(crypto.randomUUID(), deliverySaleId, paymentMethod, remainingAmount);
 
         // إدراج حركة الخزنة إن كان الدفع نقدياً والوردية مفتوحة
         if (paymentMethod === 'cash' && effectiveShiftId) {
           db.prepare(`
             INSERT INTO cash_movements (
-              shift_id, user_id, type, amount, ref_type, ref_id, note, created_at
-            ) VALUES (?, ?, 'sale', ?, 'repair_delivery', ?, ?, datetime('now'))
+              uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at
+            ) VALUES (?, ?, ?, 'sale', ?, 'repair_delivery', ?, ?, datetime('now'), datetime('now'))
           `).run(
+            crypto.randomUUID(),
             effectiveShiftId,
             effectiveUserId,
             remainingAmount,
@@ -688,6 +700,29 @@ export class RepairsService {
             `تسوية ومحاسبة صيانة [${existing.repairCode}] - تسليم الجهاز`
           );
         }
+      } else if (partsTotalCost > 0 && existing.depositInvoiceId) {
+        // إذا كان العميل قد سدد التكلفة بالكامل في العربون، نسجل تكلفة قطع الغيار في بند فاتورة العربون لدقة الأرباح
+        db.prepare(`
+          UPDATE sale_items
+          SET unit_cost = ?, updated_at = datetime('now')
+          WHERE sale_id = ?
+        `).run(partsTotalCost, existing.depositInvoiceId);
+      }
+
+      // إذا كان العربون المدفوع سابقاً أكبر من التكلفة النهائية، نرد الفارق للعميل من الخزينة
+      if (overpaymentRefund > 0 && effectiveShiftId) {
+        db.prepare(`
+          INSERT INTO cash_movements (
+            uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at
+          ) VALUES (?, ?, ?, 'refund', ?, 'repair_overpayment_refund', ?, ?, datetime('now'), datetime('now'))
+        `).run(
+          crypto.randomUUID(),
+          effectiveShiftId,
+          effectiveUserId,
+          -Math.abs(overpaymentRefund),
+          existing.id,
+          `رد فائض عربون صيانة [${existing.repairCode}] للعميل`
+        );
       }
 
       // 3. تحديث أمر الصيانة إلى حالة تم التسليم والمحاسبة
@@ -700,7 +735,8 @@ export class RepairsService {
           total_cost = ?,
           paid_amount = ?,
           delivery_invoice_id = COALESCE(?, delivery_invoice_id),
-          delivery_method = ?
+          delivery_method = ?,
+          updated_at = datetime('now')
         WHERE id = ?
       `).run(
         finalLaborCost,
@@ -716,12 +752,14 @@ export class RepairsService {
         input.note?.trim() ??
         (remainingAmount > 0
           ? `تم تسليم الجهاز للعميل وتحصيل باقي المبلغ (${remainingAmount / 100} ج.م) بفاتورة #${deliveryInvoiceNo}`
+          : overpaymentRefund > 0
+          ? `تم تسليم الجهاز للعميل ورد فائض العربون (${overpaymentRefund / 100} ج.م)`
           : 'تم تسليم الجهاز للعميل والمحاسبة بالكامل');
 
       db.prepare(`
-        INSERT INTO repair_status_logs (repair_id, old_status, new_status, user_id, note, created_at)
-        VALUES (?, ?, 'delivered', ?, ?, datetime('now'))
-      `).run(input.id, existing.status, effectiveUserId, logMessage);
+        INSERT INTO repair_status_logs (uuid, repair_id, old_status, new_status, user_id, note, created_at, updated_at)
+        VALUES (?, ?, ?, 'delivered', ?, ?, datetime('now'), datetime('now'))
+      `).run(crypto.randomUUID(), input.id, existing.status, effectiveUserId, logMessage);
     })();
 
     await this.auditService.log({
@@ -733,6 +771,7 @@ export class RepairsService {
         repairCode: existing.repairCode,
         totalCost,
         remainingCollected: remainingAmount,
+        overpaymentRefund,
         paymentMethod,
       },
     });
@@ -755,6 +794,12 @@ export class RepairsService {
       throw new Error(`أمر الصيانة رقم ${id} غير موجود`);
     }
 
+    if (existing.status === 'delivered' || existing.status === 'cancelled') {
+      throw new Error('لا يمكن تعديل بيانات أمر صيانة تم تسليمه أو إلغاؤه');
+    }
+
+    const effectiveUserId = this.resolveUserId(db, userId);
+
     const accessoriesJson =
       input.receivedAccessories !== undefined
         ? input.receivedAccessories.length > 0
@@ -763,13 +808,18 @@ export class RepairsService {
         : existing.receivedAccessories;
 
     const laborCost =
-      input.laborCost !== undefined ? Math.max(0, input.laborCost) : existing.laborCost;
+      input.laborCost !== undefined ? Math.max(0, Math.round(input.laborCost)) : existing.laborCost;
     const totalCost = laborCost + existing.partsCost;
+
+    const nextTechnicianId =
+      input.technicianId === undefined
+        ? existing.technicianId ?? null
+        : this.resolveTechnicianId(db, input.technicianId);
 
     db.prepare(`
       UPDATE repair_orders
       SET 
-        technician_id = COALESCE(?, technician_id),
+        technician_id = ?,
         reported_issue = COALESCE(?, reported_issue),
         inspection_notes = COALESCE(?, inspection_notes),
         device_condition = COALESCE(?, device_condition),
@@ -778,21 +828,35 @@ export class RepairsService {
         labor_cost = ?,
         total_cost = ?,
         warranty_days = COALESCE(?, warranty_days),
-        notes = COALESCE(?, notes)
+        notes = COALESCE(?, notes),
+        updated_at = datetime('now')
       WHERE id = ?
     `).run(
-      input.technicianId !== undefined ? input.technicianId : existing.technicianId,
+      nextTechnicianId,
       input.reportedIssue?.trim() ?? null,
       input.inspectionNotes?.trim() ?? null,
       input.deviceCondition?.trim() ?? null,
       accessoriesJson,
-      input.estimatedCost !== undefined ? input.estimatedCost : null,
+      input.estimatedCost !== undefined ? Math.max(0, Math.round(input.estimatedCost)) : null,
       laborCost,
       totalCost,
-      input.warrantyDays !== undefined ? input.warrantyDays : null,
+      input.warrantyDays !== undefined ? Math.max(0, Math.round(input.warrantyDays)) : null,
       input.notes?.trim() ?? null,
       id
     );
+
+    await this.auditService.log({
+      userId: effectiveUserId,
+      action: 'repair:update',
+      entityType: 'repair_orders',
+      entityId: id,
+      details: {
+        repairCode: existing.repairCode,
+        laborCost,
+        totalCost,
+        technicianId: nextTechnicianId,
+      },
+    });
 
     const updated = await this.getById(id);
     return updated!;
@@ -817,6 +881,14 @@ export class RepairsService {
       return existing;
     }
 
+    if (existing.status === 'delivered') {
+      throw new Error('لا يمكن تغيير حالة أمر صيانة تم تسليمه ومحاسبته بالفعل');
+    }
+
+    if (existing.status === 'cancelled') {
+      throw new Error('لا يمكن إعادة فتح أو تغيير حالة أمر صيانة ملغي');
+    }
+
     const effectiveUserId = this.resolveUserId(db, userId);
 
     // إذا كانت الحالة المطلوبة هي التسليم:
@@ -835,7 +907,7 @@ export class RepairsService {
         readyAtSql = ", ready_at = datetime('now')";
       }
 
-      // عند إلغاء تذكرة صيانة: إعادة جميع قطع الغيار المستهلكة للمخزون ورد العربون للعميل من الخزينة
+      // عند إلغاء تذكرة صيانة: إعادة جميع قطع الغيار المستهلكة للمخزون، إلغاء فاتورة العربون، ورد العربون من وردية مفتوحة
       if (newStatus === 'cancelled') {
         const parts = db
           .prepare('SELECT * FROM repair_parts WHERE repair_id = ?')
@@ -844,9 +916,10 @@ export class RepairsService {
         for (const p of parts) {
           if (p.batch_id) {
             db.prepare(`
-              INSERT INTO stock_movements (batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
-              VALUES (?, 'adjust_in', ?, 'repair_cancel', ?, ?, ?, datetime('now'))
+              INSERT INTO stock_movements (uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+              VALUES (?, ?, 'adjust_in', ?, 'repair_cancel', ?, ?, ?, datetime('now'))
             `).run(
+              crypto.randomUUID(),
               p.batch_id,
               Math.abs(p.qty),
               id,
@@ -856,38 +929,50 @@ export class RepairsService {
           }
         }
         db.prepare('DELETE FROM repair_parts WHERE repair_id = ?').run(id);
-        db.prepare('UPDATE repair_orders SET parts_cost = 0, total_cost = labor_cost WHERE id = ?').run(id);
+
+        // إلغاء فاتورة العربون في جدول sales حتى لا تُحتسب ضمن المبيعات والأرباح المكتملة
+        if (existing.depositInvoiceId) {
+          db.prepare(`
+            UPDATE sales
+            SET status = 'voided',
+                void_reason = ?,
+                updated_at = datetime('now')
+            WHERE id = ? AND status = 'completed'
+          `).run(`إلغاء أمر الصيانة [${existing.repairCode}]`, existing.depositInvoiceId);
+        }
 
         if ((existing.depositAmount || 0) > 0 && (existing.depositMethod || 'cash') === 'cash') {
-          const openShift = db
-            .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
-            .get() as { id: number } | undefined;
-          const targetShiftId = openShift?.id || existing.shiftId;
-          if (targetShiftId) {
-            db.prepare(`
-              INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
-              VALUES (?, ?, 'refund', ?, 'repair_cancel', ?, ?, datetime('now'))
-            `).run(
-              targetShiftId,
-              effectiveUserId,
-              -Math.abs(existing.depositAmount),
-              id,
-              `رد عربون صيانة ملغاة [${existing.repairCode}]`
-            );
-          }
+          const targetShiftId = this.resolveShiftId(db, undefined, effectiveUserId);
+          db.prepare(`
+            INSERT INTO cash_movements (uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at)
+            VALUES (?, ?, ?, 'refund', ?, 'repair_cancel', ?, ?, datetime('now'), datetime('now'))
+          `).run(
+            crypto.randomUUID(),
+            targetShiftId,
+            effectiveUserId,
+            -Math.abs(existing.depositAmount),
+            id,
+            `رد عربون صيانة ملغاة [${existing.repairCode}]`
+          );
         }
+
+        db.prepare(`
+          UPDATE repair_orders
+          SET parts_cost = 0, total_cost = 0, paid_amount = 0, status = 'cancelled', updated_at = datetime('now')
+          WHERE id = ?
+        `).run(id);
+      } else {
+        db.prepare(`
+          UPDATE repair_orders
+          SET status = ? ${readyAtSql}, updated_at = datetime('now')
+          WHERE id = ?
+        `).run(newStatus, id);
       }
 
       db.prepare(`
-        UPDATE repair_orders
-        SET status = ? ${readyAtSql}
-        WHERE id = ?
-      `).run(newStatus, id);
-
-      db.prepare(`
-        INSERT INTO repair_status_logs (repair_id, old_status, new_status, user_id, note, created_at)
-        VALUES (?, ?, ?, ?, ?, datetime('now'))
-      `).run(id, existing.status, newStatus, effectiveUserId, note?.trim() ?? null);
+        INSERT INTO repair_status_logs (uuid, repair_id, old_status, new_status, user_id, note, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+      `).run(crypto.randomUUID(), id, existing.status, newStatus, effectiveUserId, note?.trim() ?? null);
     })();
 
     await this.auditService.log({
@@ -908,7 +993,7 @@ export class RepairsService {
   }
 
   /**
-   * إضافة قطعة غيار مستهلكة في الإصلاح
+   * إضافة قطعة غيار مستهلكة في الإصلاح مع سحب FIFO من الدفعات وحماية الرصيد
    */
   public async addPart(input: AddRepairPartInput, userId: number): Promise<RepairOrder> {
     const db = this.getDb();
@@ -921,62 +1006,155 @@ export class RepairsService {
       throw new Error('لا يمكن إضافة قطع غيار لأمر صيانة منتهي أو ملغي');
     }
 
+    const qty = Math.round(Number(input.qty));
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new Error('كمية قطعة الغيار يجب أن تكون أكبر من الصفر');
+    }
+
+    const unitPrice = Math.round(Number(input.unitPrice));
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      throw new Error('سعر قطعة الغيار غير صالح');
+    }
+
+    const variant = db
+      .prepare('SELECT id FROM product_variants WHERE id = ?')
+      .get(input.variantId) as { id: number } | undefined;
+    if (!variant) {
+      throw new Error(`قطعة الغيار (الصنف رقم ${input.variantId}) غير موجودة في المخزون`);
+    }
+
     const effectiveUserId = this.resolveUserId(db, userId);
 
+    const zeroStockSetting = db
+      .prepare("SELECT value FROM settings WHERE key = 'allow_zero_stock_sale'")
+      .get() as { value: string } | undefined;
+    const allowZeroStock = zeroStockSetting?.value === '1';
+
     db.transaction(() => {
-      // تحديد الدفعة المناسبة وتكلفتها الفعلية لخصم المخزون وحساب ربح الصيانة بدقة
-      let resolvedBatchId = input.batchId ?? null;
-      let resolvedUnitCost = Number(input.unitCost) || 0;
-      if (!resolvedBatchId) {
-        const availableBatch = db
-          .prepare('SELECT id, unit_cost FROM batches WHERE variant_id = ? AND qty_remaining >= ? ORDER BY id DESC LIMIT 1')
-          .get(input.variantId, input.qty) as { id: number; unit_cost: number } | undefined;
-        if (availableBatch) {
-          resolvedBatchId = availableBatch.id;
-          if (resolvedUnitCost <= 0) resolvedUnitCost = availableBatch.unit_cost || 0;
+      type BatchAlloc = { batchId: number | null; qty: number; unitCost: number };
+      const allocations: BatchAlloc[] = [];
+
+      if (input.batchId) {
+        const bRow = db
+          .prepare('SELECT id, unit_cost, qty_remaining FROM batches WHERE id = ?')
+          .get(input.batchId) as { id: number; unit_cost: number; qty_remaining: number } | undefined;
+        if (!bRow) {
+          throw new Error(`الدفعة رقم ${input.batchId} غير موجودة`);
+        }
+        if (bRow.qty_remaining < qty && !allowZeroStock) {
+          throw new Error(
+            `الرصيد المتاح من قطعة الغيار (${bRow.qty_remaining}) غير كافٍ للكمية المطلوبة (${qty})`
+          );
+        }
+        if (bRow.qty_remaining < qty && allowZeroStock) {
+          db.prepare('UPDATE batches SET qty_remaining = qty_remaining + ? WHERE id = ?').run(
+            qty - bRow.qty_remaining,
+            bRow.id
+          );
+        }
+        const resolvedCost = Number(input.unitCost) > 0 ? Math.round(Number(input.unitCost)) : (bRow.unit_cost || 0);
+        allocations.push({ batchId: bRow.id, qty, unitCost: resolvedCost });
+      } else {
+        const availableBatches = db
+          .prepare(`
+            SELECT id, unit_cost, qty_remaining
+            FROM batches
+            WHERE variant_id = ? AND qty_remaining > 0
+            ORDER BY expiry_date ASC NULLS LAST, received_at ASC, id ASC
+          `)
+          .all(input.variantId) as Array<{ id: number; unit_cost: number; qty_remaining: number }>;
+
+        const totalAvailable = availableBatches.reduce((sum, b) => sum + b.qty_remaining, 0);
+
+        if (totalAvailable >= qty) {
+          let rem = qty;
+          for (const b of availableBatches) {
+            if (rem <= 0) break;
+            const take = Math.min(b.qty_remaining, rem);
+            const resolvedCost = Number(input.unitCost) > 0 ? Math.round(Number(input.unitCost)) : (b.unit_cost || 0);
+            allocations.push({ batchId: b.id, qty: take, unitCost: resolvedCost });
+            rem -= take;
+          }
         } else {
-          const anyBatch = db
+          const hasAnyBatch = db
             .prepare('SELECT id, unit_cost FROM batches WHERE variant_id = ? ORDER BY id DESC LIMIT 1')
             .get(input.variantId) as { id: number; unit_cost: number } | undefined;
-          resolvedBatchId = anyBatch ? anyBatch.id : null;
-          if (resolvedUnitCost <= 0 && anyBatch) resolvedUnitCost = anyBatch.unit_cost || 0;
+
+          if (!allowZeroStock && hasAnyBatch) {
+            throw new Error(
+              `الرصيد المتاح من قطعة الغيار (${totalAvailable}) غير كافٍ للكمية المطلوبة (${qty})`
+            );
+          }
+
+          if (allowZeroStock) {
+            let rem = qty;
+            for (const b of availableBatches) {
+              if (rem <= 0) break;
+              const take = Math.min(b.qty_remaining, rem);
+              const resolvedCost = Number(input.unitCost) > 0 ? Math.round(Number(input.unitCost)) : (b.unit_cost || 0);
+              allocations.push({ batchId: b.id, qty: take, unitCost: resolvedCost });
+              rem -= take;
+            }
+            if (rem > 0) {
+              if (hasAnyBatch) {
+                db.prepare('UPDATE batches SET qty_remaining = qty_remaining + ? WHERE id = ?').run(
+                  rem,
+                  hasAnyBatch.id
+                );
+                const resolvedCost =
+                  Number(input.unitCost) > 0 ? Math.round(Number(input.unitCost)) : (hasAnyBatch.unit_cost || 0);
+                allocations.push({ batchId: hasAnyBatch.id, qty: rem, unitCost: resolvedCost });
+              } else {
+                allocations.push({
+                  batchId: null,
+                  qty: rem,
+                  unitCost: Math.max(0, Math.round(Number(input.unitCost) || 0)),
+                });
+              }
+            }
+          } else {
+            // الصنف غير مسجل له دفعات مخزنية بعد — نسجل القطعة بدون خصم دفعة
+            allocations.push({
+              batchId: null,
+              qty,
+              unitCost: Math.max(0, Math.round(Number(input.unitCost) || 0)),
+            });
+          }
         }
-      } else if (resolvedUnitCost <= 0) {
-        const bRow = db
-          .prepare('SELECT unit_cost FROM batches WHERE id = ?')
-          .get(resolvedBatchId) as { unit_cost: number } | undefined;
-        if (bRow) resolvedUnitCost = bRow.unit_cost || 0;
       }
 
-      // 1. تسجيل قطعة الغيار
-      db.prepare(`
-        INSERT INTO repair_parts (repair_id, variant_id, batch_id, item_name, qty, unit_cost, unit_price, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-      `).run(
-        input.repairId,
-        input.variantId,
-        resolvedBatchId,
-        input.itemName,
-        input.qty,
-        resolvedUnitCost,
-        input.unitPrice
-      );
-
-      // 2. خصم المخزون فعلياً بحركة stock_movement
-      if (resolvedBatchId) {
+      // 1. تسجيل قطع الغيار وخصم المخزون
+      for (const alloc of allocations) {
         db.prepare(`
-          INSERT INTO stock_movements (batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
-          VALUES (?, 'adjust_out', ?, 'repair_part', ?, ?, ?, datetime('now'))
+          INSERT INTO repair_parts (uuid, repair_id, variant_id, batch_id, item_name, qty, unit_cost, unit_price, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
         `).run(
-          resolvedBatchId,
-          -Math.abs(input.qty),
+          crypto.randomUUID(),
           input.repairId,
-          effectiveUserId,
-          `استهلاك قطعة غيار [${input.itemName}] لأمر صيانة [${repair.repairCode}]`
+          input.variantId,
+          alloc.batchId,
+          input.itemName.trim(),
+          alloc.qty,
+          alloc.unitCost,
+          unitPrice
         );
+
+        if (alloc.batchId) {
+          db.prepare(`
+            INSERT INTO stock_movements (uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+            VALUES (?, ?, 'adjust_out', ?, 'repair_part', ?, ?, ?, datetime('now'))
+          `).run(
+            crypto.randomUUID(),
+            alloc.batchId,
+            -Math.abs(alloc.qty),
+            input.repairId,
+            effectiveUserId,
+            `استهلاك قطعة غيار [${input.itemName.trim()}] لأمر صيانة [${repair.repairCode}]`
+          );
+        }
       }
 
-      // 3. تحديث تكلفة قطع الغيار والإجمالي في أمر الصيانة
+      // 2. تحديث تكلفة قطع الغيار والإجمالي في أمر الصيانة
       const sumRow = db
         .prepare(`
           SELECT COALESCE(SUM(qty * unit_price), 0) AS total_parts
@@ -990,7 +1168,7 @@ export class RepairsService {
 
       db.prepare(`
         UPDATE repair_orders
-        SET parts_cost = ?, total_cost = ?
+        SET parts_cost = ?, total_cost = ?, updated_at = datetime('now')
         WHERE id = ?
       `).run(partsCost, totalCost, input.repairId);
     })();
@@ -1000,7 +1178,7 @@ export class RepairsService {
   }
 
   /**
-   * حذف قطعة غيار من أمر الصيانة
+   * حذف قطعة غيار من أمر الصيانة وإعادة الكمية للمخزون
    */
   public async removePart(partId: number, userId: number): Promise<RepairOrder> {
     const db = this.getDb();
@@ -1010,20 +1188,33 @@ export class RepairsService {
     }
 
     const repairId = part.repair_id;
+    const parentOrder = db
+      .prepare('SELECT id, status, repair_code, labor_cost FROM repair_orders WHERE id = ?')
+      .get(repairId) as { id: number; status: RepairStatus; repair_code: string; labor_cost: number } | undefined;
+
+    if (!parentOrder) {
+      throw new Error(`أمر الصيانة رقم ${repairId} غير موجود`);
+    }
+
+    if (parentOrder.status === 'delivered' || parentOrder.status === 'cancelled') {
+      throw new Error('لا يمكن حذف قطع غيار من أمر صيانة منتهي أو ملغي');
+    }
+
     const effectiveUserId = this.resolveUserId(db, userId);
 
     db.transaction(() => {
       // إعادة الكمية للمخزون
       if (part.batch_id) {
         db.prepare(`
-          INSERT INTO stock_movements (batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
-          VALUES (?, 'adjust_in', ?, 'repair_part_cancel', ?, ?, ?, datetime('now'))
+          INSERT INTO stock_movements (uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at)
+          VALUES (?, ?, 'adjust_in', ?, 'repair_part_cancel', ?, ?, ?, datetime('now'))
         `).run(
+          crypto.randomUUID(),
           part.batch_id,
           Math.abs(part.qty),
           repairId,
           effectiveUserId,
-          `إلغاء استهلاك قطعة غيار [${part.item_name}] من أمر صيانة #${repairId}`
+          `إلغاء استهلاك قطعة غيار [${part.item_name}] من أمر صيانة [${parentOrder.repair_code}]`
         );
       }
 
@@ -1037,15 +1228,12 @@ export class RepairsService {
         `)
         .get(repairId) as { total_parts: number };
 
-      const repair = db
-        .prepare('SELECT labor_cost FROM repair_orders WHERE id = ?')
-        .get(repairId) as any;
       const partsCost = sumRow.total_parts;
-      const totalCost = (repair?.labor_cost ?? 0) + partsCost;
+      const totalCost = (parentOrder.labor_cost ?? 0) + partsCost;
 
       db.prepare(`
         UPDATE repair_orders
-        SET parts_cost = ?, total_cost = ?
+        SET parts_cost = ?, total_cost = ?, updated_at = datetime('now')
         WHERE id = ?
       `).run(partsCost, totalCost, repairId);
     })();

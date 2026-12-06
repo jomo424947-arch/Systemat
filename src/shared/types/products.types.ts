@@ -82,6 +82,16 @@ export interface ProductLookupResult {
   category_name?: string | null;
   brand_name?: string | null;
   available_stock: number;
+  matched_serial?: {
+    id: number;
+    imei1: string;
+    imei2?: string | null;
+    serialNo?: string | null;
+    condition?: string;
+    batteryHealth?: number | null;
+    warrantyMonths: number;
+    status: string;
+  } | null;
 }
 
 export interface ProductPriceHistory {

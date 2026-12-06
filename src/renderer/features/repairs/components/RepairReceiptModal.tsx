@@ -65,6 +65,7 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
   }, [tenant]);
 
   const isDelivered = order.status === 'delivered';
+  const isCancelled = order.status === 'cancelled';
 
   const handleThermalPrint = async () => {
     if (isThermalPrinting) return;
@@ -150,8 +151,12 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {isDelivered ? <CheckCircle2 size={18} color="#34D399" /> : <Wrench size={18} color="var(--color-primary)" />}
-            <span style={{ fontWeight: 700, fontSize: 15, color: isDelivered ? '#34D399' : 'var(--color-primary)' }}>
-              {isDelivered ? `فاتورة تسليم وضمان: ${order.repairCode}` : `إيصال استلام صيانة: ${order.repairCode}`}
+            <span style={{ fontWeight: 700, fontSize: 15, color: isCancelled ? '#EF4444' : isDelivered ? '#34D399' : 'var(--color-primary)' }}>
+              {isCancelled
+                ? `إيصال إلغاء صيانة: ${order.repairCode}`
+                : isDelivered
+                  ? `فاتورة تسليم وضمان: ${order.repairCode}`
+                  : `إيصال استلام صيانة: ${order.repairCode}`}
             </span>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -215,13 +220,17 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
                   fontWeight: 800,
                   marginTop: 6,
                   display: 'inline-block',
-                  backgroundColor: isDelivered ? '#D1FAE5' : '#FEF3C7',
-                  color: isDelivered ? '#065F46' : '#92400E',
+                  backgroundColor: isCancelled ? '#FEE2E2' : isDelivered ? '#D1FAE5' : '#FEF3C7',
+                  color: isCancelled ? '#991B1B' : isDelivered ? '#065F46' : '#92400E',
                   padding: '2px 10px',
                   borderRadius: 4,
                 }}
               >
-                {isDelivered ? 'فاتورة تسوية وضمان صيانة نهائي' : 'إيصال استلام جهاز وقبض عربون'}
+                {isCancelled
+                  ? 'إيصال إلغاء / تعذر إصلاح'
+                  : isDelivered
+                    ? 'فاتورة تسوية وضمان صيانة نهائي'
+                    : 'إيصال استلام جهاز وقبض عربون'}
               </div>
             </div>
 
@@ -283,6 +292,18 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
                   <span>{accessories.join('، ')}</span>
                 </div>
               )}
+              {/* قطع الغيار المستهلكة إن وجدت */}
+              {order.parts && order.parts.length > 0 && (
+                <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px dotted #ccc', fontSize: 11 }}>
+                  <div style={{ fontWeight: 800, marginBottom: 3 }}>قطع الغيار المستبدلة:</div>
+                  {order.parts.map((pt) => (
+                    <div key={pt.id} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                      <span>{pt.itemName} × {pt.qty}</span>
+                      <span style={{ fontWeight: 700 }}>{formatMoney(pt.qty * pt.unitPrice)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* الحسابات المالية */}
@@ -322,9 +343,11 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
                   borderTop: '1px dashed #ccc',
                 }}
               >
-                <span style={{ fontWeight: 900 }}>{isDelivered ? 'إجمالي المدفوع:' : 'المتبقي المستحق عند التسليم:'}</span>
-                <span style={{ fontWeight: 900, color: isDelivered ? '#059669' : '#000000' }}>
-                  {isDelivered ? formatMoney(order.paidAmount) : formatMoney(order.remainingAmount)}
+                <span style={{ fontWeight: 900 }}>
+                  {isCancelled ? 'الحالة:' : isDelivered ? 'إجمالي المدفوع:' : 'المتبقي المستحق عند التسليم:'}
+                </span>
+                <span style={{ fontWeight: 900, color: isCancelled ? '#DC2626' : isDelivered ? '#059669' : '#000000' }}>
+                  {isCancelled ? 'ملغي / تم رد العربون' : isDelivered ? formatMoney(order.paidAmount) : formatMoney(order.remainingAmount)}
                 </span>
               </div>
 
@@ -334,10 +357,12 @@ export function RepairReceiptModal({ order, onClose }: RepairReceiptModalProps):
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 11 }}>
-                <span>فترة ضمان الصيانة:</span>
-                <span style={{ fontWeight: 800 }}>{order.warrantyDays} يوم ضد عيوب الإصلاح</span>
-              </div>
+              {!isCancelled && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 11 }}>
+                  <span>فترة ضمان الصيانة:</span>
+                  <span style={{ fontWeight: 800 }}>{order.warrantyDays} يوم ضد عيوب الإصلاح</span>
+                </div>
+              )}
             </div>
 
             {/* شروط الصيانة والتنبيهات */}

@@ -96,9 +96,18 @@ export function usePos() {
         const electron = (window as any).electron;
         const currentCart = cartRef.current;
 
-        const existingIndex = currentCart.findIndex((i) => i.barcode === cleanBarcode);
+        const existingIndex = currentCart.findIndex(
+          (i) => i.barcode === cleanBarcode || (i.serialImei && i.serialImei === cleanBarcode)
+        );
         if (existingIndex >= 0) {
           const item = currentCart[existingIndex];
+          if (item.serialImei) {
+            sounds.playError();
+            return {
+              success: false,
+              message: `هذا الجهاز (IMEI: ${item.serialImei}) مضاف بالفعل في السلة ولا يمكن تكراره`,
+            };
+          }
           if (item.availableStock !== undefined && item.qty + 1 > item.availableStock) {
             sounds.playError();
             return {
@@ -109,7 +118,7 @@ export function usePos() {
           sounds.playBarcodeBeep();
           setCart((prev) => {
             const next = [...prev];
-            const idx = next.findIndex((i) => i.barcode === cleanBarcode);
+            const idx = next.findIndex((i) => i.barcode === cleanBarcode && !i.serialImei);
             if (idx < 0) return prev;
             const existing = next[idx];
             const newQty = Number((existing.qty + 1).toFixed(3));
@@ -134,7 +143,7 @@ export function usePos() {
         let resolvedQty = 1;
 
         // إذا لم يوجد بالباركود الكامل، جرب تحليل باركود الميزان الإلكتروني (20..29)
-        if ((!res?.success || !res.data) && /^2[0-9]\d{11}$/.test(cleanBarcode)) {
+        if ((!res?.success || !res.data) && !res?.error && /^2[0-9]\d{11}$/.test(cleanBarcode)) {
           const parsedScale = parseWeightScaleBarcode(cleanBarcode);
           if (parsedScale) {
             const scaleRes = await electron.getProductByBarcode(parsedScale.itemCode);
@@ -147,25 +156,50 @@ export function usePos() {
 
         if (!res?.success || !res.data) {
           sounds.playError();
-          return { success: false, message: MESSAGES.PRODUCT_NOT_FOUND };
+          return {
+            success: false,
+            message: (typeof res?.error === 'string' && res.error) ? res.error : MESSAGES.PRODUCT_NOT_FOUND,
+          };
         }
 
         const data = res.data;
         const variant = data.variant;
         const product = data.product;
+        const matchedSerial = data.matched_serial;
         const availableStock = Number(data.available_stock) || 0;
         const meta = parseProductMetadata(product?.metadata);
 
-        if (availableStock <= 0) {
+        if (matchedSerial) {
+          const dupSerial = currentCart.find(
+            (i) => i.serialId === matchedSerial.id || i.serialImei === matchedSerial.imei1
+          );
+          if (dupSerial) {
+            sounds.playError();
+            return {
+              success: false,
+              message: `هذا الجهاز (IMEI: ${matchedSerial.imei1}) مضاف بالفعل في السلة`,
+            };
+          }
+          resolvedQty = 1;
+        }
+
+        const alreadyInCartQty = currentCart
+          .filter((i) => i.variantId === variant.id)
+          .reduce((sum, i) => sum + i.qty, 0);
+
+        if (availableStock <= 0 || alreadyInCartQty + resolvedQty > availableStock) {
           sounds.playError();
           return {
             success: false,
-            message: `عذراً، الصنف "${product.name_ar}" نفد من المخزون تماماً (الرصيد المتوفر: 0)`,
+            message:
+              availableStock <= 0
+                ? `عذراً، الصنف "${product.name_ar}" نفد من المخزون تماماً (الرصيد المتوفر: 0)`
+                : `الكمية المطلوبة تتجاوز الرصيد المتوفر بالمخزون (${availableStock})`,
           };
         }
 
         const newItem: CartLineItem = {
-          id: `${variant.id}-${Date.now()}`,
+          id: `${variant.id}-${matchedSerial ? `S${matchedSerial.id}-` : ''}${Date.now()}`,
           variantId: variant.id,
           productName: product.name_ar,
           variantName: variant.name !== 'الافتراضي' ? variant.name : undefined,
@@ -178,6 +212,9 @@ export function usePos() {
           withdrawalDays: meta.withdrawal_days ? Number(meta.withdrawal_days) : null,
           activeIngredient: meta.active_ingredient || null,
           unit: product.unit || null,
+          serialId: matchedSerial?.id ?? null,
+          serialImei: matchedSerial?.imei1 ?? null,
+          warrantyMonths: matchedSerial?.warrantyMonths ?? null,
         };
 
         sounds.playBarcodeBeep();
@@ -211,6 +248,10 @@ export function usePos() {
     setCart((prev) =>
       prev.map((item) => {
         if (item.id === id) {
+          if (item.serialImei && roundedQty > 1) {
+            sounds.playError();
+            return item;
+          }
           if (item.availableStock !== undefined && roundedQty > item.availableStock) {
             sounds.playError();
             return item;
@@ -279,11 +320,14 @@ export function usePos() {
       const meta = parseProductMetadata(product.metadata);
 
       const currentCart = cartRef.current;
+      const totalVariantInCart = currentCart
+        .filter((i) => i.variantId === variantId)
+        .reduce((sum, i) => sum + i.qty, 0);
 
-      const existingIndex = currentCart.findIndex((i) => i.variantId === variantId);
+      const existingIndex = currentCart.findIndex((i) => i.variantId === variantId && !i.serialImei);
       if (existingIndex >= 0) {
         const item = currentCart[existingIndex];
-        if (item.availableStock !== undefined && item.qty + 1 > item.availableStock) {
+        if (item.availableStock !== undefined && totalVariantInCart + 1 > item.availableStock) {
           sounds.playError();
           return {
             success: false,
@@ -293,7 +337,7 @@ export function usePos() {
         sounds.playBarcodeBeep();
         setCart((prev) => {
           const next = [...prev];
-          const idx = next.findIndex((i) => i.variantId === variantId);
+          const idx = next.findIndex((i) => i.variantId === variantId && !i.serialImei);
           if (idx < 0) return prev;
           const existing = next[idx];
           const newQty = Number((existing.qty + 1).toFixed(3));
@@ -309,11 +353,14 @@ export function usePos() {
         return { success: true };
       }
 
-      if (availableStock <= 0) {
+      if (availableStock <= 0 || totalVariantInCart + 1 > availableStock) {
         sounds.playError();
         return {
           success: false,
-          message: `عذراً، الصنف "${productName}" نفد من المخزون تماماً (الرصيد: 0)`,
+          message:
+            availableStock <= 0
+              ? `عذراً، الصنف "${productName}" نفد من المخزون تماماً (الرصيد: 0)`
+              : `الكمية المطلوبة تتجاوز الرصيد المتوفر بالمخزون (${availableStock})`,
         };
       }
 

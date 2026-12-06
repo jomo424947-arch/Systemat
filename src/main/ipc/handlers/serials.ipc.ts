@@ -53,11 +53,16 @@ export function registerSerialsIpcHandlers(): void {
   // تحديث حالة السيريال
   ipcMain.handle(
     IPC_CHANNELS.SERIALS_UPDATE_STATUS,
-    async (_event, params: { id: number; status: DeviceSerialStatus; saleItemId?: number }) => {
+    async (_event, params: { id: number; status: DeviceSerialStatus; saleItemId?: number | null }) => {
       try {
-        requireAuthAndPermission(PERMISSIONS.POS_SCAN_AND_SELL);
-        await serialsService.updateStatus(params.id, params.status, params.saleItemId);
-        return { success: true };
+        const actor = requireAuthAndPermission(PERMISSIONS.POS_SCAN_AND_SELL);
+        const data = await serialsService.updateStatus(
+          params.id,
+          params.status,
+          params.saleItemId,
+          actor.id
+        );
+        return { success: true, data };
       } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : String(err) };
       }

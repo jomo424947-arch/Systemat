@@ -77,11 +77,11 @@ export function ReturnsScreen(): React.ReactElement {
         }
       }
 
-      // 2. جلب المبيعات المكتملة
+      // 2. جلب المبيعات المكتملة فقط (استبعاد الفواتير الملغاة)
       if (electron.listSales) {
-        const salesRes = await electron.listSales({ limit: 50 });
+        const salesRes = await electron.listSales({ status: 'completed', limit: 50 });
         if (salesRes?.success && Array.isArray(salesRes.data)) {
-          setSalesList(salesRes.data);
+          setSalesList(salesRes.data.filter((s: any) => s.status !== 'voided'));
         }
       }
     } catch (err: any) {
@@ -125,9 +125,7 @@ export function ReturnsScreen(): React.ReactElement {
           .reduce((s, p) => s + (p.amount || 0), 0);
         const creditOnly = creditTotal > 0 && nonCreditTotal === 0 && Boolean(res.data.customer_id);
         setIsCreditOnlySale(creditOnly);
-        if (creditOnly) {
-          setRefundMethod('credit');
-        }
+        setRefundMethod(creditOnly ? 'credit' : 'cash');
         if (res.data.items && res.data.items.length > 0) {
           setSelectedItemId(res.data.items[0].id);
           setReturnQty(1);
@@ -410,7 +408,7 @@ export function ReturnsScreen(): React.ReactElement {
               <option value="">-- اضغط لاختيار فاتورة البيع --</option>
               {salesList.map((s) => (
                 <option key={s.id} value={s.id}>
-                  فاتورة #{s.invoice_number || s.seq_no || s.id} - بتاريخ {s.created_at?.slice(0, 10)} - بقيمة {formatMoney(s.total)}
+                  فاتورة #{s.invoice_no || s.invoice_number || s.seq_no || s.id} - بتاريخ {s.created_at?.slice(0, 10)} - بقيمة {formatMoney(s.total)}
                 </option>
               ))}
             </select>
@@ -532,7 +530,7 @@ export function ReturnsScreen(): React.ReactElement {
               <Input
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="مثال: تغيير درجة اللون"
+                placeholder="مثال: عيب صناعة / استبدال بموديل آخر"
               />
             </div>
           </div>

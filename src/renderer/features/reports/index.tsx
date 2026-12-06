@@ -36,6 +36,7 @@ export function ReportsScreen(): React.ReactElement {
     invoiceCount: 0,
     avgTicket: 0,
     grossProfit: 0,
+    walletCommissions: 0,
     netProfit: 0,
     operatingExpenses: 0,
     cashSales: 0,
@@ -83,13 +84,15 @@ export function ReportsScreen(): React.ReactElement {
         discountsGiven = t.total_discounts ?? 0;
       }
 
-      // 1ب. استرجاع تقرير الأرباح والخسائر لفصل مجمل الربح عن صافي الربح بعد المصروفات
+      // 1ب. استرجاع تقرير الأرباح والخسائر لفصل مجمل الربح وعمولات المحافظ عن صافي الربح بعد المصروفات
       let netProfit = grossProfit;
       let operatingExpenses = 0;
+      let walletCommissions = 0;
       try {
         const plRes = await electron.getProfitLossReport?.({ startDate, endDate });
         if (plRes?.success && plRes.data) {
           grossProfit = plRes.data.gross_profit ?? grossProfit;
+          walletCommissions = plRes.data.wallet_commissions_revenue ?? 0;
           netProfit = plRes.data.net_profit ?? grossProfit;
           operatingExpenses = plRes.data.operating_expenses_total ?? 0;
         }
@@ -144,6 +147,7 @@ export function ReportsScreen(): React.ReactElement {
         invoiceCount,
         avgTicket,
         grossProfit,
+        walletCommissions,
         netProfit,
         operatingExpenses,
         cashSales,
@@ -174,6 +178,7 @@ export function ReportsScreen(): React.ReactElement {
         ['إجمالي المبيعات', (stats.totalSales / 100).toFixed(2)],
         ['عدد الفواتير', stats.invoiceCount.toString()],
         ['مجمل الربح (قبل المصروفات)', (stats.grossProfit / 100).toFixed(2)],
+        ['أرباح عمولات المحافظ الإلكترونية', (stats.walletCommissions / 100).toFixed(2)],
         ['المصروفات التشغيلية', (stats.operatingExpenses / 100).toFixed(2)],
         ['صافي الربح الحقيقي (بعد المصروفات)', (stats.netProfit / 100).toFixed(2)],
         ['متوسط الفاتورة', (stats.avgTicket / 100).toFixed(2)],
@@ -343,7 +348,9 @@ export function ReportsScreen(): React.ReactElement {
             {formatMoney(stats.netProfit)}
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-            مجمل الربح: {formatMoney(stats.grossProfit)} • مصروفات: {formatMoney(stats.operatingExpenses)}
+            مجمل الربح: {formatMoney(stats.grossProfit)}
+            {stats.walletCommissions > 0 ? ` • عمولات محافظ: ${formatMoney(stats.walletCommissions)}` : ''}
+            {' • '}مصروفات: {formatMoney(stats.operatingExpenses)}
           </div>
         </div>
 

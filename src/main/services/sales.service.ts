@@ -232,8 +232,9 @@ export class SalesService {
     const invoiceNo = `INV-${String(seqNo).padStart(5, '0')}`;
     const saleUuid = crypto.randomUUID();
 
-    // 4. معالجة بنود السلة و FEFO مع تتبع الحجز المسبق لنفس الدفعة داخل الفاتورة
+    // 4. معالجة بنود السلة و FEFO مع تتبع الحجز المسبق لنفس الدفعة والتحقق من السيريالات (IMEI)
     const reservedByBatch = new Map<number, number>();
+    const usedSerialIds = new Set<number>();
     let subtotal = 0;
     const processedItems: Array<{
       variant_id: number;
@@ -245,6 +246,7 @@ export class SalesService {
       unit_cost: number;
       discount_amount: number;
       line_total: number;
+      serial_id?: number | null;
     }> = [];
 
     for (const item of input.items) {
@@ -261,6 +263,45 @@ export class SalesService {
 
       if (!variantRow) {
         throw new Error(`الصنف رقم ${item.variant_id} غير موجود`);
+      }
+
+      // التحقق من السيريال / IMEI في حال تحديده للبند
+      let resolvedSerialId: number | null = null;
+      const requestedSerialId = (item as any).serial_id ? Number((item as any).serial_id) : null;
+      const requestedSerialImei = (item as any).serial_imei ? String((item as any).serial_imei).trim() : '';
+
+      if (requestedSerialId || requestedSerialImei) {
+        if (item.qty !== 1) {
+          throw new Error('لا يمكن بيع أكثر من وحدة واحدة (كمية = 1) لنفس رقم IMEI / السيريال');
+        }
+        const serialRow = requestedSerialId
+          ? (db
+              .prepare('SELECT id, variant_id, imei_1, status FROM device_serials WHERE id = ?')
+              .get(requestedSerialId) as
+              | { id: number; variant_id: number; imei_1: string; status: string }
+              | undefined)
+          : (db
+              .prepare(
+                'SELECT id, variant_id, imei_1, status FROM device_serials WHERE imei_1 = ? OR imei_2 = ? OR serial_no = ? LIMIT 1'
+              )
+              .get(requestedSerialImei, requestedSerialImei, requestedSerialImei) as
+              | { id: number; variant_id: number; imei_1: string; status: string }
+              | undefined);
+
+        if (!serialRow) {
+          throw new Error('رقم السيريال / IMEI المحدد غير مسجل في قاعدة البيانات');
+        }
+        if (serialRow.variant_id !== item.variant_id) {
+          throw new Error(`رقم السيريال (${serialRow.imei_1}) لا يتبع الصنف المحدد في الفاتورة`);
+        }
+        if (serialRow.status !== 'in_stock') {
+          throw new Error(`الجهاز برقم IMEI (${serialRow.imei_1}) غير متاح للبيع حالياً (مباع أو في الصيانة)`);
+        }
+        if (usedSerialIds.has(serialRow.id)) {
+          throw new Error(`لا يمكن تكرار نفس رقم IMEI (${serialRow.imei_1}) مرتين في نفس الفاتورة`);
+        }
+        usedSerialIds.add(serialRow.id);
+        resolvedSerialId = serialRow.id;
       }
 
       const unitPrice = item.unit_price ?? variantRow.sale_price;
@@ -290,6 +331,7 @@ export class SalesService {
           unit_cost: alloc.unit_cost,
           discount_amount: allocDiscount,
           line_total: lineTotal,
+          serial_id: resolvedSerialId,
         });
       }
     }
@@ -346,12 +388,22 @@ export class SalesService {
       );
     }
 
-    // 7. إدراج رأس الفاتورة
+    // 7. إدراج رأس الفاتورة (مع حفظ ملاحظات المحافظ والتحويلات ضمن notes)
+    const paymentNotes = input.payments
+      .map((p) => ((p as any).note ? String((p as any).note).trim() : ''))
+      .filter(Boolean);
+    let finalNotes = input.notes?.trim() || '';
+    for (const pn of paymentNotes) {
+      if (!finalNotes.includes(pn)) {
+        finalNotes = finalNotes ? `${finalNotes} | ${pn}` : pn;
+      }
+    }
+
     const insertSaleStmt = db.prepare(`
       INSERT INTO sales (
         uuid, seq_no, invoice_no, user_id, shift_id, customer_id,
-        subtotal, discount_amount, tax_amount, total, status, notes, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, datetime('now'))
+        subtotal, discount_amount, tax_amount, total, status, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, datetime('now'), datetime('now'))
     `);
 
     const saleResult = insertSaleStmt.run(
@@ -365,26 +417,27 @@ export class SalesService {
       globalDiscount,
       taxAmount,
       totalAmount,
-      input.notes ?? null
+      finalNotes || null
     );
     const createdSaleId = Number(saleResult.lastInsertRowid);
 
-    // 8. إدراج بنود الفاتورة وحركات المخزون
+    // 8. إدراج بنود الفاتورة وحركات المخزون وربط السيريالات المباعة (IMEI)
     const insertItemStmt = db.prepare(`
       INSERT INTO sale_items (
-        sale_id, variant_id, batch_id, product_name, variant_name,
-        qty, unit_price, unit_cost, discount_amount, line_total
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        uuid, sale_id, variant_id, batch_id, product_name, variant_name,
+        qty, unit_price, unit_cost, discount_amount, line_total, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     `);
 
     const insertMovementStmt = db.prepare(`
       INSERT INTO stock_movements (
-        batch_id, type, qty, ref_type, ref_id, user_id, note, created_at
-      ) VALUES (?, 'sale', ?, 'sale', ?, ?, ?, datetime('now'))
+        uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at, updated_at
+      ) VALUES (?, ?, 'sale', ?, 'sale', ?, ?, ?, datetime('now'), datetime('now'))
     `);
 
     for (const pItem of processedItems) {
-      insertItemStmt.run(
+      const itemRes = insertItemStmt.run(
+        crypto.randomUUID(),
         createdSaleId,
         pItem.variant_id,
         pItem.batch_id,
@@ -396,26 +449,60 @@ export class SalesService {
         pItem.discount_amount,
         pItem.line_total
       );
+      const saleItemId = Number(itemRes.lastInsertRowid);
 
       insertMovementStmt.run(
+        crypto.randomUUID(),
         pItem.batch_id,
         -Math.abs(pItem.qty),
         createdSaleId,
         effectiveUserId,
         `مبيعات فاتورة #${invoiceNo}`
       );
+
+      // ربط السيريال/IMEI ببند الفاتورة وتحويل حالته إلى 'sold'
+      if (pItem.serial_id) {
+        db.prepare(`
+          UPDATE device_serials
+          SET status = 'sold', sale_item_id = ?, updated_at = datetime('now')
+          WHERE id = ? AND status = 'in_stock'
+        `).run(saleItemId, pItem.serial_id);
+      } else if (pItem.qty === 1) {
+        // ربط تلقائي للأجهزة ذات السيريال الفريد (مثل الهواتف المستعملة المباعة بالضغط من الكتالوج)
+        try {
+          const autoSerial = db
+            .prepare(`
+              SELECT ds.id
+              FROM device_serials ds
+              JOIN product_barcodes pb ON pb.variant_id = ds.variant_id AND pb.barcode = ds.imei_1
+              WHERE ds.variant_id = ? AND ds.status = 'in_stock'
+              LIMIT 2
+            `)
+            .all(pItem.variant_id) as { id: number }[];
+          if (autoSerial.length === 1 && !usedSerialIds.has(autoSerial[0].id)) {
+            usedSerialIds.add(autoSerial[0].id);
+            db.prepare(`
+              UPDATE device_serials
+              SET status = 'sold', sale_item_id = ?, updated_at = datetime('now')
+              WHERE id = ? AND status = 'in_stock'
+            `).run(saleItemId, autoSerial[0].id);
+          }
+        } catch {
+          // تجاهل في الاختبارات المعزولة بدون جدول device_serials
+        }
+      }
     }
 
     // 9. إدراج المدفوعات وحركات الخزنة مع خصم الفكة المردودة للعميل لمنع تضخم رصيد الدرج
     const insertPaymentStmt = db.prepare(`
-      INSERT INTO sale_payments (sale_id, method, amount)
-      VALUES (?, ?, ?)
+      INSERT INTO sale_payments (uuid, sale_id, method, amount, updated_at)
+      VALUES (?, ?, ?, ?, datetime('now'))
     `);
 
     const insertCashMovementStmt = db.prepare(`
       INSERT INTO cash_movements (
-        shift_id, user_id, type, amount, ref_type, ref_id, note, created_at
-      ) VALUES (?, ?, 'sale', ?, 'sale', ?, ?, datetime('now'))
+        uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at
+      ) VALUES (?, ?, ?, 'sale', ?, 'sale', ?, ?, datetime('now'), datetime('now'))
     `);
 
     const changeDue = Math.max(0, totalPaid - totalAmount);
@@ -429,11 +516,12 @@ export class SalesService {
         remainingChangeToDeduct -= deduct;
       }
       if (recordedAmount > 0) {
-        insertPaymentStmt.run(createdSaleId, p.method, recordedAmount);
+        insertPaymentStmt.run(crypto.randomUUID(), createdSaleId, p.method, recordedAmount);
       }
 
       if (p.method === 'cash' && options?.cashMovementOverrideAmount === undefined && recordedAmount > 0) {
         insertCashMovementStmt.run(
+          crypto.randomUUID(),
           effectiveShiftId,
           effectiveUserId,
           recordedAmount,
@@ -448,6 +536,7 @@ export class SalesService {
       options.cashMovementOverrideAmount > 0
     ) {
       insertCashMovementStmt.run(
+        crypto.randomUUID(),
         effectiveShiftId,
         effectiveUserId,
         options.cashMovementOverrideAmount,
@@ -492,9 +581,26 @@ export class SalesService {
     `).get(id) as any;
     if (!saleRow) return null;
 
-    const items = db
-      .prepare('SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id ASC')
-      .all(id) as SaleItem[];
+    let items: SaleItem[];
+    try {
+      items = db
+        .prepare(`
+          SELECT
+            si.*,
+            ds.id AS serial_id,
+            ds.imei_1 AS serial_imei,
+            ds.warranty_months AS warranty_months
+          FROM sale_items si
+          LEFT JOIN device_serials ds ON ds.sale_item_id = si.id
+          WHERE si.sale_id = ?
+          ORDER BY si.id ASC
+        `)
+        .all(id) as SaleItem[];
+    } catch {
+      items = db
+        .prepare('SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id ASC')
+        .all(id) as SaleItem[];
+    }
 
     const payments = db
       .prepare('SELECT * FROM sale_payments WHERE sale_id = ? ORDER BY id ASC')
@@ -755,26 +861,37 @@ export class SalesService {
       // 1. تحديث حالة الفاتورة إلى voided
       db.prepare(`
         UPDATE sales
-        SET status = 'voided', void_reason = ?
+        SET status = 'voided', void_reason = ?, updated_at = datetime('now')
         WHERE id = ?
       `).run(reason.trim(), saleId);
 
-      // 2. عكس حركات المخزون (إرجاع الكميات للدفعات نفسها)
+      // 2. عكس حركات المخزون (إرجاع الكميات للدفعات نفسها) وتحرير السيريالات/IMEI المرتبطة
       const insertMovementStmt = db.prepare(`
         INSERT INTO stock_movements (
-          batch_id, type, qty, ref_type, ref_id, user_id, note, created_at
-        ) VALUES (?, 'sale_return', ?, 'sale_void', ?, ?, ?, datetime('now'))
+          uuid, batch_id, type, qty, ref_type, ref_id, user_id, note, created_at, updated_at
+        ) VALUES (?, ?, 'sale_return', ?, 'sale_void', ?, ?, ?, datetime('now'), datetime('now'))
       `);
 
       const effectiveUserId = resolveUserId(db, userId);
       for (const item of sale.items ?? []) {
         insertMovementStmt.run(
+          crypto.randomUUID(),
           item.batch_id,
           Math.abs(item.qty),
           saleId,
           effectiveUserId,
           `استرجاع إلغاء فاتورة #${sale.invoice_no}: ${reason}`
         );
+
+        try {
+          db.prepare(`
+            UPDATE device_serials
+            SET status = 'in_stock', sale_item_id = NULL, updated_at = datetime('now')
+            WHERE sale_item_id = ?
+          `).run(item.id);
+        } catch {
+          // تجاهل في الاختبارات المعزولة بدون جدول device_serials
+        }
       }
 
       // 3. عكس حركات الخزنة النقدية

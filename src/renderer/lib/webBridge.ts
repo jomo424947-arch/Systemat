@@ -696,12 +696,15 @@ export function createWebElectronBridge(): Record<string, any> {
             qty_remaining: b.qty_remaining ?? 0,
           }));
           const codes = barcodesByVar.get(v.uuid) || [];
+          const resolvedPrice = v.sale_price ?? v.selling_price ?? 0;
+          const resolvedName = v.name || v.variant_name || 'الافتراضي';
           return {
             id: nextSeqId(store, 'variant'),
             uuid: v.uuid,
-            name: v.variant_name || 'الافتراضي',
-            sale_price: v.selling_price ?? 0,
-            selling_price: v.selling_price ?? 0,
+            name: resolvedName,
+            variant_name: resolvedName,
+            sale_price: resolvedPrice,
+            selling_price: resolvedPrice,
             cost_price: bList[0]?.unit_cost ?? 0,
             min_stock: v.min_stock ?? 5,
             total_stock: bList.reduce((s, b) => s + (b.qty_remaining || 0), 0),
@@ -731,6 +734,128 @@ export function createWebElectronBridge(): Record<string, any> {
         const k = s.setting_key || s.key;
         const v = s.setting_value ?? s.value;
         if (k && v != null) store.settings[k] = String(v);
+      }
+    }
+    if (Array.isArray(tables.repair_orders) && tables.repair_orders.length > 0) {
+      for (const r of tables.repair_orders) {
+        pulledCount++;
+        if (r.deleted_at) continue;
+        const mapped = {
+          id: nextSeqId(store, 'repair'),
+          uuid: r.uuid,
+          repairCode: r.repair_code || `REP-${String(store.repairs.length + 1).padStart(4, '0')}`,
+          customerName: r.customer_name || '',
+          customerPhone: r.customer_phone || '',
+          deviceBrand: r.device_brand || '',
+          deviceModel: r.device_model || '',
+          deviceColor: r.device_color || '',
+          imeiSerial: r.imei_serial || '',
+          reportedIssue: r.reported_issue || '',
+          diagnosisNotes: r.diagnosis_notes || '',
+          status: r.status || 'received',
+          estimatedCost: Number(r.estimated_cost || 0),
+          partsCost: Number(r.parts_cost || 0),
+          laborCost: Number(r.labor_cost || 0),
+          totalCost: Number(r.total_cost || 0),
+          paidAmount: Number(r.paid_amount || 0),
+          remainingAmount: Math.max(0, Number(r.total_cost || 0) - Number(r.paid_amount || 0)),
+          warrantyDays: Number(r.warranty_days ?? 30),
+          deliveredAt: r.delivered_at || null,
+          createdAt: r.created_at || new Date().toISOString(),
+          parts: [],
+          logs: [],
+        };
+        const existing = store.repairs.find((x) => (r.uuid && x.uuid === r.uuid) || x.repairCode === mapped.repairCode);
+        if (existing) Object.assign(existing, { ...mapped, id: existing.id, parts: existing.parts || [], logs: existing.logs || [] });
+        else store.repairs.unshift(mapped);
+      }
+    }
+    if (Array.isArray(tables.wallet_transactions) && tables.wallet_transactions.length > 0) {
+      for (const w of tables.wallet_transactions) {
+        pulledCount++;
+        if (w.deleted_at) continue;
+        const existing = store.walletTransactions.find((x) => w.uuid && x.uuid === w.uuid);
+        if (!existing) {
+          store.walletTransactions.unshift({
+            id: nextSeqId(store, 'wallet'),
+            uuid: w.uuid,
+            wallet_type: w.wallet_type,
+            tx_type: w.tx_type,
+            customer_phone: w.customer_phone || w.phone_number || '',
+            amount: Number(w.amount || 0),
+            fee_commission: Number(w.fee_commission || 0),
+            notes: w.notes || '',
+            created_at: w.created_at || new Date().toISOString(),
+          });
+        }
+      }
+    }
+    if (Array.isArray(tables.used_phone_purchases) && tables.used_phone_purchases.length > 0) {
+      for (const u of tables.used_phone_purchases) {
+        pulledCount++;
+        if (u.deleted_at) continue;
+        const existing = store.usedPhonePurchases.find(
+          (x) => (u.uuid && x.uuid === u.uuid) || (u.purchase_code && x.purchase_code === u.purchase_code)
+        );
+        if (!existing) {
+          store.usedPhonePurchases.unshift({
+            id: nextSeqId(store, 'usedPhone'),
+            uuid: u.uuid,
+            purchase_code: u.purchase_code || `USE-${1000 + store.usedPhonePurchases.length + 1}`,
+            seller_name: u.seller_name || '',
+            seller_phone: u.seller_phone || '',
+            seller_national_id: u.seller_national_id || '',
+            device_brand: u.device_brand || '',
+            device_model: u.device_model || '',
+            device_color: u.device_color || '',
+            storage_capacity: u.storage_capacity || '',
+            imei_1: u.imei_1 || '',
+            imei_2: u.imei_2 || null,
+            serial_no: u.serial_no || null,
+            battery_health: u.battery_health ?? null,
+            device_condition: u.device_condition || u.condition_notes || '',
+            purchase_price: Number(u.purchase_price || 0),
+            suggested_sale_price: Number(u.suggested_sale_price || 0),
+            created_at: u.created_at || new Date().toISOString(),
+          });
+        }
+      }
+    }
+    if (Array.isArray(tables.device_serials) && tables.device_serials.length > 0) {
+      const varByUuid = new Map<string, { variant: any; product: any }>();
+      for (const p of store.products) {
+        for (const v of p.variants || []) {
+          if (v.uuid) varByUuid.set(v.uuid, { variant: v, product: p });
+        }
+      }
+      for (const ds of tables.device_serials) {
+        pulledCount++;
+        if (ds.deleted_at) continue;
+        const existing = store.serials.find((x) => (ds.uuid && x.uuid === ds.uuid) || x.imei1 === ds.imei_1);
+        const match = ds.variant_uuid ? varByUuid.get(ds.variant_uuid) : undefined;
+        if (!existing) {
+          store.serials.unshift({
+            id: nextSeqId(store, 'serial'),
+            uuid: ds.uuid,
+            variantId: match?.variant?.id || 0,
+            imei1: ds.imei_1,
+            imei2: ds.imei_2 || null,
+            serialNo: ds.serial_no || null,
+            condition: ds.condition || 'new',
+            batteryHealth: ds.battery_health ?? null,
+            status: ds.status || 'in_stock',
+            warrantyMonths: Number(ds.warranty_months ?? 12),
+            saleItemId: null,
+            notes: ds.notes || null,
+            createdAt: ds.created_at || new Date().toISOString(),
+            productName: match?.product?.name_ar || 'جهاز',
+            variantName: match?.variant?.name || 'الافتراضي',
+            salePrice: match?.variant?.sale_price || 0,
+          });
+        } else {
+          existing.status = ds.status || existing.status;
+          existing.warrantyMonths = Number(ds.warranty_months ?? existing.warrantyMonths ?? 12);
+        }
       }
     }
 
@@ -1811,13 +1936,82 @@ export function createWebElectronBridge(): Record<string, any> {
     getProductByBarcode: async (barcode: string) => {
       const store = readStore();
       const code = (barcode || '').trim();
-      for (const p of store?.products || []) {
+      if (!code || !store) return { success: false, error: 'الصنف غير موجود' };
+
+      const statusAr: Record<string, string> = {
+        sold: 'مباع بالفعل',
+        in_repair: 'في الصيانة',
+        reserved: 'محجوز',
+        returned: 'مرتجع / تالف',
+      };
+
+      const matchedSerialRow = (store.serials || []).find(
+        (s: any) => s.imei1 === code || s.imei2 === code || s.serialNo === code
+      );
+      if (matchedSerialRow && matchedSerialRow.status !== 'in_stock') {
+        return {
+          success: false,
+          error: `هذا الجهاز (${matchedSerialRow.imei1}) غير متاح للبيع حالياً — الحالة: ${statusAr[matchedSerialRow.status] || matchedSerialRow.status}`,
+        };
+      }
+
+      for (const p of store.products || []) {
+        if (p.is_active === 0) continue;
         for (const v of p.variants || []) {
           if (v.barcodes?.includes(code) || v.primary_barcode === code) {
-            return { success: true, data: { ...v, product: p, variant: v } };
+            const serialPayload =
+              matchedSerialRow && matchedSerialRow.variantId === v.id
+                ? {
+                    id: matchedSerialRow.id,
+                    imei1: matchedSerialRow.imei1,
+                    imei2: matchedSerialRow.imei2 ?? null,
+                    serialNo: matchedSerialRow.serialNo ?? null,
+                    warrantyMonths: matchedSerialRow.warrantyMonths ?? 12,
+                    condition: matchedSerialRow.condition ?? 'new',
+                  }
+                : undefined;
+            return {
+              success: true,
+              data: {
+                ...v,
+                product: p,
+                variant: v,
+                matched_barcode: code,
+                available_stock: v.total_stock ?? 0,
+                matched_serial: serialPayload,
+              },
+            };
           }
         }
       }
+
+      if (matchedSerialRow) {
+        for (const p of store.products || []) {
+          if (p.is_active === 0) continue;
+          const v = (p.variants || []).find((x: any) => x.id === matchedSerialRow.variantId);
+          if (v) {
+            return {
+              success: true,
+              data: {
+                ...v,
+                product: p,
+                variant: v,
+                matched_barcode: code,
+                available_stock: v.total_stock ?? 0,
+                matched_serial: {
+                  id: matchedSerialRow.id,
+                  imei1: matchedSerialRow.imei1,
+                  imei2: matchedSerialRow.imei2 ?? null,
+                  serialNo: matchedSerialRow.serialNo ?? null,
+                  warrantyMonths: matchedSerialRow.warrantyMonths ?? 12,
+                  condition: matchedSerialRow.condition ?? 'new',
+                },
+              },
+            };
+          }
+        }
+      }
+
       return { success: false, error: 'الصنف غير موجود' };
     },
 
@@ -2195,6 +2389,7 @@ export function createWebElectronBridge(): Record<string, any> {
       return { success: true, data: (store?.cashMovements || []).filter((m) => m.shift_id === shift_id) };
     },
 
+    getShifts: async () => ({ success: true, data: readStore()?.shifts || [] }),
     getShiftHistory: async () => ({ success: true, data: readStore()?.shifts || [] }),
 
     depositCash: async (shiftId: number, _userId: number, amount: number, note?: string) => {
@@ -2249,35 +2444,99 @@ export function createWebElectronBridge(): Record<string, any> {
       const store = readStore();
       if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
       const id = nextSeqId(store, 'sale');
-      const items = (saleData.items || []).map((it: any) => {
+      const usedSerialIds = new Set<number>();
+
+      // التحقق المسبق من السيريالات قبل تنفيذ الخصم
+      const resolvedSerialMap = new Map<number, any>();
+      for (let idx = 0; idx < (saleData.items || []).length; idx++) {
+        const it = saleData.items[idx];
+        if (it.serial_id || it.serial_imei) {
+          if (Number(it.qty || 1) !== 1) {
+            return { success: false, error: 'لا يمكن بيع أكثر من وحدة واحدة لنفس رقم IMEI / السيريال' };
+          }
+          const sr = (store.serials || []).find((s: any) =>
+            it.serial_id ? s.id === Number(it.serial_id) : (s.imei1 === it.serial_imei || s.imei2 === it.serial_imei || s.serialNo === it.serial_imei)
+          );
+          if (!sr) return { success: false, error: 'رقم السيريال / IMEI المحدد غير مسجل' };
+          if (sr.status !== 'in_stock') return { success: false, error: `الجهاز (${sr.imei1}) غير متاح للبيع حالياً` };
+          if (usedSerialIds.has(sr.id)) return { success: false, error: `لا يمكن تكرار نفس IMEI (${sr.imei1}) مرتين` };
+          usedSerialIds.add(sr.id);
+          resolvedSerialMap.set(idx, sr);
+        }
+      }
+
+      const items = (saleData.items || []).map((it: any, idx: number) => {
+        const saleItemId = nextSeqId(store, 'saleItem');
         let productName = it.product_name || 'منتج';
+        let variantName: string | null = null;
         let cost = 0;
+        let matchedVariant: any = null;
         for (const p of store.products) {
           const v = p.variants?.find((x: any) => x.id === it.variant_id);
           if (v) {
+            matchedVariant = v;
             productName = p.name_ar;
+            variantName = v.name || null;
             cost = v.cost_price || 0;
             v.total_stock = Math.max(0, (v.total_stock || 0) - it.qty);
             if (v.batches?.[0]) v.batches[0].qty_remaining = Math.max(0, v.batches[0].qty_remaining - it.qty);
           }
         }
+        let linkedSerial = resolvedSerialMap.get(idx) || null;
+        if (!linkedSerial && Number(it.qty || 1) === 1 && matchedVariant) {
+          const candidates = (store.serials || []).filter(
+            (s: any) =>
+              s.variantId === it.variant_id &&
+              s.status === 'in_stock' &&
+              !usedSerialIds.has(s.id) &&
+              (matchedVariant.primary_barcode === s.imei1 || matchedVariant.barcodes?.includes(s.imei1))
+          );
+          if (candidates.length === 1) {
+            linkedSerial = candidates[0];
+            usedSerialIds.add(linkedSerial.id);
+          }
+        }
+        if (linkedSerial) {
+          linkedSerial.status = 'sold';
+          linkedSerial.saleItemId = saleItemId;
+        }
+        const discountAmt = it.discount_amount || 0;
+        const lineTotal = Math.max(0, Math.round(it.unit_price * it.qty) - discountAmt);
         return {
-          id: nextSeqId(store, 'saleItem'),
+          id: saleItemId,
           variant_id: it.variant_id,
           product_name: productName,
+          variant_name: variantName,
           qty: it.qty,
           unit_price: it.unit_price,
           unit_cost: cost,
-          discount_amount: it.discount_amount || 0,
+          discount_amount: discountAmt,
+          line_total: lineTotal,
+          serial_id: linkedSerial?.id ?? null,
+          serial_imei: linkedSerial?.imei1 ?? null,
+          warranty_months: linkedSerial?.warrantyMonths ?? null,
         };
       });
 
-      const subtotal = items.reduce((s: number, it: any) => s + Math.round(it.unit_price * it.qty), 0);
+      const subtotal = items.reduce((s: number, it: any) => s + it.line_total, 0);
       const total = Math.max(0, subtotal - (saleData.discount_amount || 0));
-      const cashPaid = (saleData.payments || [])
+      const totalPaid = (saleData.payments || []).reduce((s: number, p: any) => s + (p.amount || 0), 0);
+      const changeDue = Math.max(0, totalPaid - total);
+      let remChange = changeDue;
+      const normalizedPayments = (saleData.payments || []).map((p: any) => {
+        let amt = p.amount || 0;
+        if (p.method === 'cash' && remChange > 0) {
+          const ded = Math.min(amt, remChange);
+          amt -= ded;
+          remChange -= ded;
+        }
+        return { ...p, amount: amt };
+      }).filter((p: any) => p.amount > 0);
+
+      const cashPaid = normalizedPayments
         .filter((p: any) => p.method === 'cash')
         .reduce((s: number, p: any) => s + p.amount, 0);
-      const creditPaid = (saleData.payments || [])
+      const creditPaid = normalizedPayments
         .filter((p: any) => p.method === 'credit')
         .reduce((s: number, p: any) => s + p.amount, 0);
 
@@ -2293,9 +2552,19 @@ export function createWebElectronBridge(): Record<string, any> {
           shift_id: shiftId || activeShift.id,
           type: 'sale',
           amount: cashPaid,
+          ref_type: 'sale',
+          ref_id: id,
           note: `فاتورة مبيعات #INV-${String(id).padStart(5, '0')}`,
           created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
         });
+      }
+
+      const paymentNotes = (saleData.payments || [])
+        .map((p: any) => (p.note ? String(p.note).trim() : ''))
+        .filter(Boolean);
+      let finalNotes = (saleData.notes || '').trim();
+      for (const pn of paymentNotes) {
+        if (!finalNotes.includes(pn)) finalNotes = finalNotes ? `${finalNotes} | ${pn}` : pn;
       }
 
       const cashier = store.users.find((u) => u.id === userId);
@@ -2307,17 +2576,69 @@ export function createWebElectronBridge(): Record<string, any> {
         seq_no: id,
         customer_id: saleData.customer_id || null,
         customer_name: cust?.name || null,
+        customer_phone: cust?.phone || null,
         user_id: userId,
+        shift_id: shiftId || activeShift?.id || 1,
         cashier_name: cashier?.display_name || 'الكاشير',
         subtotal,
         discount_amount: saleData.discount_amount || 0,
+        tax_amount: 0,
         total,
         status: 'completed',
+        notes: finalNotes || null,
         items,
-        payments: saleData.payments || [],
+        payments: normalizedPayments,
         created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
       };
       store.sales.unshift(sale);
+      saveAndSync(store);
+      return { success: true, data: sale };
+    },
+
+    voidSale: async (saleId: number, _userId: number, reason: string) => {
+      const store = readStore();
+      const sale = store?.sales.find((s) => s.id === saleId);
+      if (!store || !sale) return { success: false, error: 'الفاتورة غير موجودة' };
+      if (sale.status !== 'completed') return { success: false, error: 'الفاتورة ملغاة بالفعل' };
+      sale.status = 'voided';
+      sale.void_reason = reason;
+      for (const it of sale.items || []) {
+        for (const p of store.products) {
+          const v = p.variants?.find((x: any) => x.id === it.variant_id);
+          if (v) {
+            v.total_stock = (v.total_stock || 0) + (it.qty || 1);
+            if (v.batches?.[0]) v.batches[0].qty_remaining += it.qty || 1;
+          }
+        }
+        const sr = (store.serials || []).find((s: any) => s.saleItemId === it.id);
+        if (sr) {
+          sr.status = 'in_stock';
+          sr.saleItemId = null;
+        }
+      }
+      const cashAmt = (sale.payments || [])
+        .filter((p: any) => p.method === 'cash')
+        .reduce((s: number, p: any) => s + (p.amount || 0), 0);
+      const activeShift = store.shifts.find((s) => s.status === 'open');
+      if (activeShift && cashAmt > 0) {
+        store.cashMovements.unshift({
+          id: nextSeqId(store, 'movement'),
+          shift_id: activeShift.id,
+          type: 'refund',
+          amount: -cashAmt,
+          ref_type: 'sale_void',
+          ref_id: sale.id,
+          note: `استرداد نقدي لإلغاء فاتورة #${sale.invoice_no}`,
+          created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        });
+      }
+      const creditAmt = (sale.payments || [])
+        .filter((p: any) => p.method === 'credit')
+        .reduce((s: number, p: any) => s + (p.amount || 0), 0);
+      if (creditAmt > 0 && sale.customer_id) {
+        const cust = store.customers.find((c) => c.id === sale.customer_id);
+        if (cust) cust.balance = Math.max(0, (cust.balance || 0) - creditAmt);
+      }
       saveAndSync(store);
       return { success: true, data: sale };
     },
@@ -2359,24 +2680,145 @@ export function createWebElectronBridge(): Record<string, any> {
     },
 
     listReturns: async () => ({ success: true, data: readStore()?.returns || [] }),
-    processReturn: async (input: any) => {
+    createReturn: async (input: any) => {
       const store = readStore();
-      if (!store) return { success: false };
+      if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
       const sale = store.sales.find((s) => s.id === input.sale_id);
-      const item = sale?.items?.find((it: any) => it.id === input.sale_item_id || it.variant_id === input.variant_id);
-      const refund = Math.round((item?.unit_price || 0) * (input.qty || 1));
-      if (input.condition === 'good' && item) {
-        for (const p of store.products) {
-          const v = p.variants?.find((x: any) => x.id === item.variant_id);
-          if (v) v.total_stock = (v.total_stock || 0) + (input.qty || 1);
+      if (!sale) return { success: false, error: 'الفاتورة غير موجودة' };
+      if (sale.status === 'voided') return { success: false, error: 'لا يمكن عمل مرتجع لفاتورة ملغاة' };
+
+      const reqItems = Array.isArray(input.items) && input.items.length > 0
+        ? input.items
+        : [{ sale_item_id: input.sale_item_id, variant_id: input.variant_id, qty: input.qty || 1, condition: input.condition || 'good' }];
+
+      let totalRefund = 0;
+      const returnItems: any[] = [];
+      for (const reqIt of reqItems) {
+        const saleItem = sale.items?.find((it: any) => it.id === reqIt.sale_item_id || it.variant_id === reqIt.variant_id);
+        if (!saleItem) continue;
+        const qty = Number(reqIt.qty || 1);
+        const cond = reqIt.condition === 'damaged' ? 'damaged' : 'good';
+        const lineRef = Math.round((saleItem.unit_price || 0) * qty);
+        totalRefund += lineRef;
+        if (cond === 'good') {
+          for (const p of store.products) {
+            const v = p.variants?.find((x: any) => x.id === saleItem.variant_id);
+            if (v) {
+              v.total_stock = (v.total_stock || 0) + qty;
+              if (v.batches?.[0]) v.batches[0].qty_remaining += qty;
+            }
+          }
         }
+        const linkedSerial = (store.serials || []).find((sr: any) => sr.saleItemId === saleItem.id);
+        if (linkedSerial) {
+          linkedSerial.status = cond === 'good' ? 'in_stock' : 'returned';
+          linkedSerial.saleItemId = null;
+        }
+        returnItems.push({
+          sale_item_id: saleItem.id,
+          variant_id: saleItem.variant_id,
+          product_name: saleItem.product_name,
+          qty,
+          condition: cond,
+          unit_price: saleItem.unit_price,
+        });
+      }
+
+      const refundMethod = input.refund_method || 'cash';
+      if (refundMethod === 'cash' && totalRefund > 0) {
+        const activeShift = store.shifts.find((s) => s.status === 'open');
+        if (activeShift) {
+          store.cashMovements.unshift({
+            id: nextSeqId(store, 'movement'),
+            shift_id: activeShift.id,
+            type: 'refund',
+            amount: -totalRefund,
+            ref_type: 'return',
+            note: `استرداد نقدي لمرتجع فاتورة #${sale.invoice_no}`,
+            created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+          });
+        }
+      } else if (refundMethod === 'credit' && sale.customer_id && totalRefund > 0) {
+        const cust = store.customers.find((c) => c.id === sale.customer_id);
+        if (cust) cust.balance = (cust.balance || 0) - totalRefund;
+      }
+
+      const ret = {
+        id: nextSeqId(store, 'return'),
+        sale_id: input.sale_id,
+        sale_seq_no: sale.seq_no,
+        customer_name: sale.customer_name || null,
+        total_refund: totalRefund,
+        refund_method: refundMethod,
+        reason: input.reason || '',
+        items: returnItems,
+        created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+      };
+      store.returns.unshift(ret);
+      saveAndSync(store);
+      return { success: true, data: ret };
+    },
+    processReturn: async (input: any) => {
+      // توجيه لنفس منطق createReturn لدعم تعدد البنود وتحديث السيريالات والخزنة
+      const store = readStore();
+      if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
+      const sale = store.sales.find((s) => s.id === input.sale_id);
+      if (!sale) return { success: false, error: 'الفاتورة غير موجودة' };
+      if (sale.status === 'voided') return { success: false, error: 'لا يمكن عمل مرتجع لفاتورة ملغاة' };
+      const reqItems = Array.isArray(input.items) && input.items.length > 0
+        ? input.items
+        : [{ sale_item_id: input.sale_item_id, variant_id: input.variant_id, qty: input.qty || 1, condition: input.condition || 'good' }];
+      let totalRefund = 0;
+      const returnItems: any[] = [];
+      for (const reqIt of reqItems) {
+        const saleItem = sale.items?.find((it: any) => it.id === reqIt.sale_item_id || it.variant_id === reqIt.variant_id);
+        if (!saleItem) continue;
+        const qty = Number(reqIt.qty || 1);
+        const cond = reqIt.condition === 'damaged' ? 'damaged' : 'good';
+        totalRefund += Math.round((saleItem.unit_price || 0) * qty);
+        if (cond === 'good') {
+          for (const p of store.products) {
+            const v = p.variants?.find((x: any) => x.id === saleItem.variant_id);
+            if (v) {
+              v.total_stock = (v.total_stock || 0) + qty;
+              if (v.batches?.[0]) v.batches[0].qty_remaining += qty;
+            }
+          }
+        }
+        const linkedSerial = (store.serials || []).find((sr: any) => sr.saleItemId === saleItem.id);
+        if (linkedSerial) {
+          linkedSerial.status = cond === 'good' ? 'in_stock' : 'returned';
+          linkedSerial.saleItemId = null;
+        }
+        returnItems.push({ sale_item_id: saleItem.id, variant_id: saleItem.variant_id, product_name: saleItem.product_name, qty, condition: cond, unit_price: saleItem.unit_price });
+      }
+      const refundMethod = input.refund_method || 'cash';
+      if (refundMethod === 'cash' && totalRefund > 0) {
+        const activeShift = store.shifts.find((s) => s.status === 'open');
+        if (activeShift) {
+          store.cashMovements.unshift({
+            id: nextSeqId(store, 'movement'),
+            shift_id: activeShift.id,
+            type: 'refund',
+            amount: -totalRefund,
+            ref_type: 'return',
+            note: `استرداد نقدي لمرتجع فاتورة #${sale.invoice_no}`,
+            created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+          });
+        }
+      } else if (refundMethod === 'credit' && sale.customer_id && totalRefund > 0) {
+        const cust = store.customers.find((c) => c.id === sale.customer_id);
+        if (cust) cust.balance = (cust.balance || 0) - totalRefund;
       }
       const ret = {
         id: nextSeqId(store, 'return'),
         sale_id: input.sale_id,
-        total_refund: refund,
-        refund_method: input.refund_method || 'cash',
+        sale_seq_no: sale.seq_no,
+        customer_name: sale.customer_name || null,
+        total_refund: totalRefund,
+        refund_method: refundMethod,
         reason: input.reason || '',
+        items: returnItems,
         created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
       };
       store.returns.unshift(ret);
@@ -2387,64 +2829,282 @@ export function createWebElectronBridge(): Record<string, any> {
     // =====================================================
     // Repairs, Wallets, Used Phones & Serials
     // =====================================================
-    listRepairs: async () => ({ success: true, data: readStore()?.repairs || [] }),
+    listRepairs: async (filters?: any) => {
+      const store = readStore();
+      let list = [...(store?.repairs || [])];
+      if (filters?.status && filters.status !== 'all') {
+        list = list.filter((r) => r.status === filters.status);
+      }
+      if (filters?.technicianId) {
+        list = list.filter((r) => r.technicianId === filters.technicianId);
+      }
+      if (filters?.search) {
+        const q = String(filters.search).trim().toLowerCase();
+        list = list.filter(
+          (r) =>
+            r.repairCode?.toLowerCase().includes(q) ||
+            r.customerName?.toLowerCase().includes(q) ||
+            r.customerPhone?.includes(q) ||
+            r.deviceModel?.toLowerCase().includes(q) ||
+            r.deviceBrand?.toLowerCase().includes(q) ||
+            r.imeiSerial?.toLowerCase().includes(q)
+        );
+      }
+      return { success: true, data: list };
+    },
     getRepair: async (id: number) => {
       const r = readStore()?.repairs.find((x) => x.id === id);
-      return r ? { success: true, data: r } : { success: false };
+      return r ? { success: true, data: r } : { success: false, error: 'أمر الصيانة غير موجود' };
     },
-    createRepair: async ({ input }: { input: any }) => {
+    createRepair: async ({ input, userId, shiftId }: { input: any; userId?: number; shiftId?: number }) => {
       const store = readStore();
-      if (!store) return { success: false };
+      if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
       const id = nextSeqId(store, 'repair');
-      const total = Number(input.estimatedCost || input.laborCost || 0);
-      const deposit = Number(input.depositAmount || 0);
+      const repairCode = `REP-${String(id).padStart(4, '0')}`;
+      const estimatedCost = Math.max(0, Number(input.estimatedCost || 0));
+      const laborCost = Math.max(0, Number(input.laborCost ?? estimatedCost));
+      const deposit = Math.max(0, Number(input.depositAmount || 0));
+      const actor = store.users.find((u) => u.id === (userId || store.currentUserId));
+      const tech = input.technicianId ? store.users.find((u) => u.id === input.technicianId) : null;
+      const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+      let depositInvoiceId: number | null = null;
+      if (deposit > 0) {
+        const activeShift = store.shifts.find((s) => s.status === 'open');
+        const saleId = nextSeqId(store, 'sale');
+        depositInvoiceId = saleId;
+        store.sales.unshift({
+          id: saleId,
+          uuid: uuid(),
+          invoice_no: `INV-${String(saleId).padStart(5, '0')}`,
+          seq_no: saleId,
+          customer_id: input.customerId || null,
+          customer_name: input.customerName,
+          user_id: actor?.id || 1,
+          shift_id: shiftId || activeShift?.id || 1,
+          cashier_name: actor?.display_name || 'الكاشير',
+          subtotal: deposit,
+          discount_amount: 0,
+          tax_amount: 0,
+          total: deposit,
+          status: 'completed',
+          notes: `عربون أمر صيانة #${repairCode}`,
+          items: [
+            {
+              id: nextSeqId(store, 'saleItem'),
+              variant_id: 0,
+              product_name: `عربون صيانة ${input.deviceBrand || ''} ${input.deviceModel || ''} (${repairCode})`.trim(),
+              qty: 1,
+              unit_price: deposit,
+              unit_cost: 0,
+              discount_amount: 0,
+              line_total: deposit,
+            },
+          ],
+          payments: [{ method: 'cash', amount: deposit }],
+          created_at: now,
+        });
+        if (shiftId || activeShift?.id) {
+          store.cashMovements.unshift({
+            id: nextSeqId(store, 'movement'),
+            shift_id: shiftId || activeShift.id,
+            type: 'sale',
+            amount: deposit,
+            ref_type: 'repair_deposit',
+            ref_id: id,
+            note: `عربون صيانة #${repairCode} - ${input.customerName}`,
+            created_at: now,
+          });
+        }
+      }
+
       const order = {
         id,
-        repairCode: `REP-${String(id).padStart(4, '0')}`,
+        uuid: uuid(),
+        repairCode,
+        customerId: input.customerId || null,
         customerName: input.customerName,
         customerPhone: input.customerPhone,
         deviceBrand: input.deviceBrand || 'Smartphone',
         deviceModel: input.deviceModel || '',
         deviceColor: input.deviceColor || '',
         imeiSerial: input.imeiSerial || '',
+        passcode: input.passcode || null,
         reportedIssue: input.reportedIssue,
+        diagnosisNotes: input.diagnosisNotes || null,
+        technicianId: tech?.id || null,
+        technicianName: tech?.display_name || null,
         status: 'received',
+        estimatedCost,
         partsCost: 0,
-        laborCost: total,
-        totalCost: total,
+        laborCost,
+        totalCost: laborCost,
         paidAmount: deposit,
-        remainingAmount: Math.max(0, total - deposit),
+        remainingAmount: Math.max(0, laborCost - deposit),
+        warrantyDays: Number(input.warrantyDays ?? store.settings.warranty_default_days ?? 30),
+        depositInvoiceId,
+        deliveryInvoiceId: null,
+        deliveredAt: null,
         parts: [],
-        createdAt: new Date().toISOString(),
+        logs: [
+          {
+            id: nextSeqId(store, 'movement'),
+            repairId: id,
+            oldStatus: null,
+            newStatus: 'received',
+            userName: actor?.display_name || 'المستخدم',
+            note: deposit > 0 ? `استلام الجهاز بعربون ${(deposit / 100).toFixed(2)}` : 'استلام الجهاز للورشة',
+            createdAt: now,
+          },
+        ],
+        createdAt: now,
       };
       store.repairs.unshift(order);
+      queueOp(store, 'repair_orders', order.uuid, 'upsert', {
+        uuid: order.uuid,
+        repair_code: order.repairCode,
+        customer_name: order.customerName,
+        customer_phone: order.customerPhone,
+        device_brand: order.deviceBrand,
+        device_model: order.deviceModel,
+        reported_issue: order.reportedIssue,
+        status: order.status,
+        total_cost: order.totalCost,
+        paid_amount: order.paidAmount,
+      });
       saveAndSync(store);
       return { success: true, data: order };
     },
     updateRepair: async ({ id, input }: { id: number; input: any }) => {
       const store = readStore();
       const r = store?.repairs.find((x) => x.id === id);
-      if (!store || !r) return { success: false };
+      if (!store || !r) return { success: false, error: 'أمر الصيانة غير موجود' };
+      if (r.status === 'delivered' || r.status === 'cancelled') {
+        return { success: false, error: 'لا يمكن تعديل أمر صيانة تم تسليمه أو إلغاؤه' };
+      }
+      if (input.laborCost !== undefined && Number(input.laborCost) < 0) {
+        return { success: false, error: 'المصنعية لا يمكن أن تكون سالبة' };
+      }
       Object.assign(r, input);
       r.totalCost = (r.partsCost || 0) + (r.laborCost || 0);
       r.remainingAmount = Math.max(0, r.totalCost - (r.paidAmount || 0));
       saveAndSync(store);
       return { success: true, data: r };
     },
-    updateRepairStatus: async ({ id, status }: { id: number; status: string }) => {
+    updateRepairStatus: async ({ id, status, userId, note }: { id: number; status: string; userId?: number; note?: string }) => {
       const store = readStore();
       const r = store?.repairs.find((x) => x.id === id);
-      if (!store || !r) return { success: false };
+      if (!store || !r) return { success: false, error: 'أمر الصيانة غير موجود' };
+      if (r.status === 'delivered' && status !== 'delivered') {
+        return { success: false, error: 'لا يمكن تغيير حالة أمر صيانة تم تسليمه وتقفيله بالفعل' };
+      }
+      if (r.status === 'cancelled' && status !== 'cancelled') {
+        return { success: false, error: 'لا يمكن إعادة فتح أمر صيانة ملغي؛ يرجى إنشاء أمر صيانة جديد' };
+      }
+      const oldStatus = r.status;
+      const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const actor = store.users.find((u) => u.id === (userId || store.currentUserId));
+
+      if (status === 'cancelled' && oldStatus !== 'cancelled') {
+        // استرجاع كافة قطع الغيار للمخزون
+        for (const pt of r.parts || []) {
+          for (const p of store.products) {
+            const v = p.variants?.find((x: any) => x.id === pt.variantId);
+            if (v) {
+              v.total_stock = (v.total_stock || 0) + (pt.qty || 1);
+              if (v.batches?.[0]) v.batches[0].qty_remaining += pt.qty || 1;
+            }
+          }
+        }
+        r.parts = [];
+        // إلغاء فاتورة العربون إن وجدت ورد العربون النقدي
+        if (r.depositInvoiceId) {
+          const depSale = store.sales.find((s) => s.id === r.depositInvoiceId);
+          if (depSale && depSale.status === 'completed') {
+            depSale.status = 'voided';
+            depSale.void_reason = `إلغاء أمر الصيانة #${r.repairCode}`;
+          }
+        }
+        if ((r.paidAmount || 0) > 0) {
+          const activeShift = store.shifts.find((s) => s.status === 'open');
+          if (activeShift) {
+            store.cashMovements.unshift({
+              id: nextSeqId(store, 'movement'),
+              shift_id: activeShift.id,
+              type: 'refund',
+              amount: -r.paidAmount,
+              ref_type: 'repair_cancel',
+              ref_id: r.id,
+              note: `رد عربون لإلغاء أمر صيانة #${r.repairCode}`,
+              created_at: now,
+            });
+          }
+        }
+        r.partsCost = 0;
+        r.totalCost = 0;
+        r.paidAmount = 0;
+        r.remainingAmount = 0;
+      }
+
       r.status = status;
+      r.logs = r.logs || [];
+      r.logs.unshift({
+        id: nextSeqId(store, 'movement'),
+        repairId: r.id,
+        oldStatus,
+        newStatus: status,
+        userName: actor?.display_name || 'المستخدم',
+        note: note || null,
+        createdAt: now,
+      });
       saveAndSync(store);
       return { success: true, data: r };
     },
     addRepairPart: async ({ input }: { input: any }) => {
       const store = readStore();
       const r = store?.repairs.find((x) => x.id === input.repairId);
-      if (!store || !r) return { success: false };
+      if (!store || !r) return { success: false, error: 'أمر الصيانة غير موجود' };
+      if (r.status === 'delivered' || r.status === 'cancelled') {
+        return { success: false, error: 'لا يمكن إضافة قطع غيار لأمر صيانة مُسلم أو ملغي' };
+      }
+      const qty = Number(input.qty || 0);
+      const unitPrice = Number(input.unitPrice ?? 0);
+      if (qty <= 0) return { success: false, error: 'الكمية يجب أن تكون أكبر من صفر' };
+      if (unitPrice < 0) return { success: false, error: 'سعر القطعة غير صالح' };
+
+      let itemName = input.itemName || input.partName || 'قطعة غيار';
+      let unitCost = 0;
+      let targetVariant: any = null;
+      for (const p of store.products) {
+        const v = p.variants?.find((x: any) => x.id === input.variantId);
+        if (v) {
+          targetVariant = v;
+          if (!input.itemName) {
+            itemName = p.name_ar + (v.name && v.name !== 'الافتراضي' ? ` (${v.name})` : '');
+          }
+          unitCost = v.cost_price || 0;
+        }
+      }
+      if (!targetVariant) return { success: false, error: 'قطعة الغيار غير موجودة' };
+      if ((targetVariant.total_stock || 0) < qty) {
+        return { success: false, error: `الرصيد المتاح (${targetVariant.total_stock || 0}) غير كافٍ لخصم (${qty})` };
+      }
+      targetVariant.total_stock -= qty;
+      if (targetVariant.batches?.[0]) {
+        targetVariant.batches[0].qty_remaining = Math.max(0, targetVariant.batches[0].qty_remaining - qty);
+      }
+
       r.parts = r.parts || [];
-      r.parts.push({ id: nextSeqId(store, 'repairPart'), ...input });
+      r.parts.push({
+        id: nextSeqId(store, 'repairPart'),
+        repairId: r.id,
+        variantId: input.variantId,
+        itemName,
+        qty,
+        unitCost,
+        unitPrice,
+        createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+      });
       r.partsCost = r.parts.reduce((s: number, pt: any) => s + pt.unitPrice * pt.qty, 0);
       r.totalCost = r.partsCost + (r.laborCost || 0);
       r.remainingAmount = Math.max(0, r.totalCost - (r.paidAmount || 0));
@@ -2453,66 +3113,536 @@ export function createWebElectronBridge(): Record<string, any> {
     },
     removeRepairPart: async ({ partId }: { partId: number }) => {
       const store = readStore();
-      if (!store) return { success: false };
+      if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
       for (const r of store.repairs) {
-        if (r.parts?.some((p: any) => p.id === partId)) {
+        const part = r.parts?.find((p: any) => p.id === partId);
+        if (part) {
+          if (r.status === 'delivered' || r.status === 'cancelled') {
+            return { success: false, error: 'لا يمكن إزالة قطعة غيار من أمر صيانة مُسلم أو ملغي' };
+          }
+          for (const prod of store.products) {
+            const v = prod.variants?.find((x: any) => x.id === part.variantId);
+            if (v) {
+              v.total_stock = (v.total_stock || 0) + (part.qty || 1);
+              if (v.batches?.[0]) v.batches[0].qty_remaining += part.qty || 1;
+            }
+          }
           r.parts = r.parts.filter((p: any) => p.id !== partId);
-          r.partsCost = r.parts.reduce((s: number, pt: any) => s + pt.unitPrice * pt.qty, 0);
+          r.partsCost = r.parts.reduce((s: number, pt: any) => s + (pt.lineTotal ?? pt.unitPrice * pt.qty), 0);
           r.totalCost = r.partsCost + (r.laborCost || 0);
           r.remainingAmount = Math.max(0, r.totalCost - (r.paidAmount || 0));
+          saveAndSync(store);
+          return { success: true, data: r };
         }
       }
-      saveAndSync(store);
-      return { success: true };
+      return { success: false, error: 'قطعة الغيار غير موجودة' };
     },
     deliverRepair: async (params: any) => {
       const store = readStore();
-      const r = store?.repairs.find((x) => x.id === params.repairId);
-      if (!store || !r) return { success: false };
-      if (params.finalLaborCost !== undefined) r.laborCost = params.finalLaborCost;
-      r.totalCost = Math.max(0, (r.partsCost || 0) + (r.laborCost || 0) - (params.discountAmount || 0));
-      r.paidAmount = (r.paidAmount || 0) + (params.paidNow || 0);
-      r.remainingAmount = Math.max(0, r.totalCost - r.paidAmount);
+      const targetId = params.id ?? params.repairId;
+      const r = store?.repairs.find((x) => x.id === targetId);
+      if (!store || !r) return { success: false, error: 'أمر الصيانة غير موجود' };
+      if (r.status === 'delivered') return { success: false, error: 'تم تسليم الجهاز وتقفيل هذا الأمر بالفعل' };
+      if (r.status === 'cancelled') return { success: false, error: 'لا يمكن تسليم أمر صيانة ملغي' };
+
+      const labor = params.finalLaborCost !== undefined ? Math.max(0, Number(params.finalLaborCost)) : (r.laborCost || 0);
+      const discount = Math.max(0, Number(params.discountAmount || 0));
+      const partsCost = r.partsCost || 0;
+      const netTotal = Math.max(0, partsCost + labor - discount);
+      const prevPaid = r.paidAmount || 0;
+      const remainingToCollect = Math.max(0, netTotal - prevPaid);
+      const overpaymentRefund = Math.max(0, prevPaid - netTotal);
+      const paymentMethod = params.paymentMethod || 'cash';
+      const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const activeShift = store.shifts.find((s) => s.status === 'open');
+      const actor = store.users.find((u) => u.id === (params.userId || store.currentUserId));
+      const partsCogs = (r.parts || []).reduce((s: number, pt: any) => s + (pt.unitCost || 0) * (pt.qty || 1), 0);
+
+      if (remainingToCollect > 0) {
+        const saleId = nextSeqId(store, 'sale');
+        r.deliveryInvoiceId = saleId;
+        store.sales.unshift({
+          id: saleId,
+          uuid: uuid(),
+          invoice_no: `INV-${String(saleId).padStart(5, '0')}`,
+          seq_no: saleId,
+          customer_id: r.customerId || null,
+          customer_name: r.customerName,
+          user_id: actor?.id || 1,
+          shift_id: params.shiftId || activeShift?.id || 1,
+          cashier_name: actor?.display_name || 'الكاشير',
+          subtotal: remainingToCollect + discount,
+          discount_amount: discount,
+          tax_amount: 0,
+          total: remainingToCollect,
+          status: 'completed',
+          notes: `تسوية تسليم أمر صيانة #${r.repairCode}`,
+          items: [
+            {
+              id: nextSeqId(store, 'saleItem'),
+              variant_id: 0,
+              product_name: `تسوية صيانة ${r.deviceBrand} ${r.deviceModel} (${r.repairCode})`,
+              qty: 1,
+              unit_price: remainingToCollect + discount,
+              unit_cost: partsCogs,
+              discount_amount: discount,
+              line_total: remainingToCollect,
+            },
+          ],
+          payments: [{ method: paymentMethod, amount: remainingToCollect }],
+          created_at: now,
+        });
+        if (paymentMethod === 'cash' && (params.shiftId || activeShift?.id)) {
+          store.cashMovements.unshift({
+            id: nextSeqId(store, 'movement'),
+            shift_id: params.shiftId || activeShift.id,
+            type: 'sale',
+            amount: remainingToCollect,
+            ref_type: 'repair_delivery',
+            ref_id: r.id,
+            note: `تحصيل تسليم صيانة #${r.repairCode} - ${r.customerName}`,
+            created_at: now,
+          });
+        }
+      } else if (overpaymentRefund > 0 && (params.shiftId || activeShift?.id)) {
+        store.cashMovements.unshift({
+          id: nextSeqId(store, 'movement'),
+          shift_id: params.shiftId || activeShift.id,
+          type: 'refund',
+          amount: -overpaymentRefund,
+          ref_type: 'repair_overpayment_refund',
+          ref_id: r.id,
+          note: `رد فائض عربون عند تسليم صيانة #${r.repairCode}`,
+          created_at: now,
+        });
+      }
+
+      r.laborCost = labor;
+      r.totalCost = netTotal;
+      r.paidAmount = netTotal;
+      r.remainingAmount = 0;
       r.status = 'delivered';
+      r.deliveredAt = now;
+      r.logs = r.logs || [];
+      r.logs.unshift({
+        id: nextSeqId(store, 'movement'),
+        repairId: r.id,
+        oldStatus: 'ready',
+        newStatus: 'delivered',
+        userName: actor?.display_name || 'المستخدم',
+        note: params.notes || 'تسليم الجهاز للعميل وتقفيل الحساب',
+        createdAt: now,
+      });
       saveAndSync(store);
       return { success: true, data: r };
     },
 
-    listWalletTransactions: async () => ({ success: true, data: readStore()?.walletTransactions || [] }),
+    listWalletTransactions: async (filters?: any) => {
+      const store = readStore();
+      let list = [...(store?.walletTransactions || [])];
+      if (filters?.wallet_type && filters.wallet_type !== 'all') {
+        list = list.filter((t) => t.wallet_type === filters.wallet_type);
+      }
+      if (filters?.tx_type && filters.tx_type !== 'all') {
+        list = list.filter((t) => t.tx_type === filters.tx_type);
+      }
+      if (filters?.search) {
+        const q = String(filters.search).trim().toLowerCase();
+        list = list.filter(
+          (t) =>
+            (t.customer_phone || t.phone_number || '').toLowerCase().includes(q) ||
+            (t.notes || '').toLowerCase().includes(q)
+        );
+      }
+      return { success: true, data: list };
+    },
     createWalletTransaction: async (input: any) => {
       const store = readStore();
-      if (!store) return { success: false };
-      const tx = { id: nextSeqId(store, 'wallet'), created_at: new Date().toISOString(), ...input };
+      if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
+      const amount = Math.round(Number(input.amount || 0));
+      const fee = Math.round(Number(input.fee_commission || 0));
+      if (!amount || amount <= 0) return { success: false, error: 'مبلغ المعاملة يجب أن يكون أكبر من الصفر' };
+      if (fee < 0) return { success: false, error: 'عمولة المعاملة لا يمكن أن تكون سالبة' };
+      if (input.tx_type === 'cash_out' && fee > amount) {
+        return { success: false, error: 'لا يمكن أن تتجاوز العمولة مبلغ السحب النقدي' };
+      }
+
+      const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const txUuid = uuid();
+      const customerPhone = String(input.customer_phone || input.phone_number || '').trim() || null;
+      const tx = {
+        id: nextSeqId(store, 'wallet'),
+        uuid: txUuid,
+        wallet_type: input.wallet_type,
+        tx_type: input.tx_type,
+        customer_phone: customerPhone,
+        amount,
+        fee_commission: fee,
+        notes: input.notes || null,
+        created_at: now,
+      };
       store.walletTransactions.unshift(tx);
+
+      const activeShift = store.shifts.find((s) => s.status === 'open');
+      if (activeShift) {
+        if (input.tx_type === 'cash_in') {
+          store.cashMovements.unshift({
+            id: nextSeqId(store, 'movement'),
+            shift_id: activeShift.id,
+            type: 'deposit',
+            amount: amount + fee,
+            ref_type: 'wallet_cash_in',
+            ref_id: tx.id,
+            note: `محفظة (${input.wallet_type}) - ${input.tx_type} - ${customerPhone || ''}`,
+            created_at: now,
+          });
+        } else if (input.tx_type === 'cash_out') {
+          const netCashOut = amount - fee;
+          if (netCashOut > 0) {
+            store.cashMovements.unshift({
+              id: nextSeqId(store, 'movement'),
+              shift_id: activeShift.id,
+              type: 'withdrawal',
+              amount: -netCashOut,
+              ref_type: 'wallet_cash_out',
+              ref_id: tx.id,
+              note: `سحب كاش محفظة (${input.wallet_type}) - ${customerPhone || ''}`,
+              created_at: now,
+            });
+          }
+        }
+      }
+      queueOp(store, 'wallet_transactions', txUuid, 'upsert', tx);
       saveAndSync(store);
       return { success: true, data: tx };
     },
     getWalletsSummary: async () => {
       const txs = readStore()?.walletTransactions || [];
-      const totalCommission = txs.reduce((s, t) => s + (t.fee_amount || 0), 0);
-      return { success: true, data: { totalTransactions: txs.length, totalCommission } };
+      let total_cash_in = 0;
+      let total_cash_out = 0;
+      let total_commissions = 0;
+      const byWalletMap: Record<string, { wallet_type: string; cash_in: number; cash_out: number; commissions: number; count: number }> = {};
+
+      for (const t of txs) {
+        const amt = Number(t.amount || 0);
+        const fee = Number(t.fee_commission ?? t.fee_amount ?? 0);
+        const wt = t.wallet_type || 'other';
+        if (!byWalletMap[wt]) byWalletMap[wt] = { wallet_type: wt, cash_in: 0, cash_out: 0, commissions: 0, count: 0 };
+        byWalletMap[wt].count += 1;
+        byWalletMap[wt].commissions += fee;
+        total_commissions += fee;
+        if (t.tx_type === 'cash_out') {
+          total_cash_out += amt;
+          byWalletMap[wt].cash_out += amt;
+        } else {
+          total_cash_in += amt;
+          byWalletMap[wt].cash_in += amt;
+        }
+      }
+
+      return {
+        success: true,
+        data: {
+          total_cash_in,
+          total_cash_out,
+          total_commissions,
+          transactions_count: txs.length,
+          by_wallet: Object.values(byWalletMap),
+        },
+      };
     },
-    listUsedPhonePurchases: async () => ({ success: true, data: readStore()?.usedPhonePurchases || [] }),
+    listUsedPhonePurchases: async (filters?: any) => {
+      const store = readStore();
+      let list = [...(store?.usedPhonePurchases || [])];
+      if (filters?.search) {
+        const q = String(filters.search).trim().toLowerCase();
+        list = list.filter(
+          (u) =>
+            u.purchase_code?.toLowerCase().includes(q) ||
+            u.seller_name?.toLowerCase().includes(q) ||
+            u.seller_phone?.includes(q) ||
+            u.seller_national_id?.includes(q) ||
+            u.imei_1?.includes(q) ||
+            u.device_model?.toLowerCase().includes(q) ||
+            u.device_brand?.toLowerCase().includes(q)
+        );
+      }
+      return { success: true, data: list };
+    },
     createUsedPhonePurchase: async (input: any) => {
       const store = readStore();
-      if (!store) return { success: false };
-      const rec = { id: nextSeqId(store, 'usedPhone'), created_at: new Date().toISOString(), ...input };
+      if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
+      const imei1 = String(input.imei_1 || '').trim();
+      const imei2 = input.imei_2 ? String(input.imei_2).trim() : null;
+      const purchasePrice = Math.round(Number(input.purchase_price || 0));
+      const suggestedSalePrice = Math.round(Number(input.suggested_sale_price || 0));
+      if (!imei1) return { success: false, error: 'رقم IMEI الأساسي مطلوب' };
+      if (imei2 && imei2 === imei1) return { success: false, error: 'رقم IMEI الثاني لا يمكن أن يطابق الأول' };
+      if (purchasePrice <= 0) return { success: false, error: 'سعر شراء الجهاز يجب أن يكون أكبر من الصفر' };
+      if (suggestedSalePrice < 0) return { success: false, error: 'سعر البيع المقترح لا يمكن أن يكون سالباً' };
+
+      const existingSerial = (store.serials || []).find((s: any) => s.imei1 === imei1 || s.imei2 === imei1);
+      if (existingSerial && existingSerial.status === 'in_stock') {
+        return { success: false, error: `هذا الجهاز (${imei1}) موجود بالفعل في المخزون حالياً` };
+      }
+
+      const seqNo = Math.max(1001, 1001 + store.usedPhonePurchases.length);
+      const purchaseCode = `USE-${seqNo}`;
+      const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const recUuid = uuid();
+
+      // إضافة الجهاز للمنتجات والمخزون + سجل السيريالات
+      let productId: number | null = null;
+      let variantId: number | null = null;
+      if (input.add_to_inventory !== false) {
+        const prodName = `${input.device_brand || ''} ${input.device_model || ''}${input.storage_capacity ? ` ${input.storage_capacity}` : ''} (مستعمل)`.trim();
+        productId = nextSeqId(store, 'product');
+        variantId = nextSeqId(store, 'variant');
+        const salePrice = suggestedSalePrice > 0 ? suggestedSalePrice : Math.round(purchasePrice * 1.15);
+        store.products.unshift({
+          id: productId,
+          uuid: uuid(),
+          name_ar: prodName,
+          name_en: null,
+          category_name: 'موبايلات مستعملة',
+          brand_name: input.device_brand || null,
+          unit: 'جهاز',
+          is_active: 1,
+          metadata: {},
+          variants: [
+            {
+              id: variantId,
+              uuid: uuid(),
+              name: input.device_color || 'مستعمل',
+              variant_name: input.device_color || 'مستعمل',
+              sale_price: salePrice,
+              selling_price: salePrice,
+              cost_price: purchasePrice,
+              min_stock: 0,
+              total_stock: 1,
+              barcodes: [imei1],
+              primary_barcode: imei1,
+              batches: [
+                {
+                  id: nextSeqId(store, 'batch'),
+                  uuid: uuid(),
+                  batch_no: purchaseCode,
+                  expiry_date: null,
+                  unit_cost: purchasePrice,
+                  qty_remaining: 1,
+                },
+              ],
+            },
+          ],
+        });
+
+        if (existingSerial) {
+          existingSerial.variantId = variantId;
+          existingSerial.imei2 = imei2 || existingSerial.imei2;
+          existingSerial.serialNo = input.serial_no || existingSerial.serialNo;
+          existingSerial.condition = 'used_good';
+          existingSerial.batteryHealth = input.battery_health ?? existingSerial.batteryHealth;
+          existingSerial.status = 'in_stock';
+          existingSerial.saleItemId = null;
+          existingSerial.productName = prodName;
+          existingSerial.variantName = input.device_color || 'مستعمل';
+          existingSerial.salePrice = salePrice;
+        } else {
+          store.serials.unshift({
+            id: nextSeqId(store, 'serial'),
+            uuid: uuid(),
+            variantId,
+            imei1,
+            imei2,
+            serialNo: input.serial_no || null,
+            condition: 'used_good',
+            batteryHealth: input.battery_health ?? null,
+            status: 'in_stock',
+            warrantyMonths: 1,
+            saleItemId: null,
+            notes: `شراء مستعمل #${purchaseCode} - البائع: ${input.seller_name}`,
+            createdAt: now,
+            productName: prodName,
+            variantName: input.device_color || 'مستعمل',
+            salePrice,
+          });
+        }
+      }
+
+      const activeShift = store.shifts.find((s) => s.status === 'open');
+      if (input.deduct_from_cash !== false && activeShift) {
+        store.cashMovements.unshift({
+          id: nextSeqId(store, 'movement'),
+          shift_id: activeShift.id,
+          type: 'withdrawal',
+          amount: -purchasePrice,
+          ref_type: 'used_phone_purchase',
+          note: `شراء هاتف مستعمل #${purchaseCode} (${input.device_brand} ${input.device_model}) من ${input.seller_name}`,
+          created_at: now,
+        });
+      }
+
+      const rec = {
+        id: nextSeqId(store, 'usedPhone'),
+        uuid: recUuid,
+        seq_no: seqNo,
+        purchase_code: purchaseCode,
+        product_id: productId,
+        variant_id: variantId,
+        created_at: now,
+        ...input,
+        imei_1: imei1,
+        imei_2: imei2,
+        purchase_price: purchasePrice,
+        suggested_sale_price: suggestedSalePrice,
+      };
       store.usedPhonePurchases.unshift(rec);
+      queueOp(store, 'used_phone_purchases', recUuid, 'upsert', rec);
       saveAndSync(store);
       return { success: true, data: rec };
     },
-    listSerials: async () => ({ success: true, data: readStore()?.serials || [] }),
+    listSerials: async (filters?: any) => {
+      const store = readStore();
+      let list = (store?.serials || []).map((s: any) => {
+        let soldAt: string | null = null;
+        let invoiceNo: string | null = null;
+        let customerName: string | null = null;
+        let warrantyExpiresAt: string | null = null;
+        if (s.saleItemId) {
+          const sale = (store?.sales || []).find((sl) => (sl.items || []).some((it: any) => it.id === s.saleItemId));
+          if (sale) {
+            soldAt = sale.created_at;
+            invoiceNo = sale.invoice_no;
+            customerName = sale.customer_name || null;
+            if (s.warrantyMonths > 0) {
+              const d = new Date(sale.created_at.replace(' ', 'T'));
+              if (!isNaN(d.getTime())) {
+                d.setMonth(d.getMonth() + Number(s.warrantyMonths));
+                warrantyExpiresAt = d.toISOString().slice(0, 10);
+              }
+            }
+          }
+        }
+        return { ...s, soldAt, invoiceNo, customerName, warrantyExpiresAt };
+      });
+      if (filters?.status) list = list.filter((s: any) => s.status === filters.status);
+      if (filters?.variantId) list = list.filter((s: any) => s.variantId === filters.variantId);
+      if (filters?.search) {
+        const q = String(filters.search).trim().toLowerCase();
+        list = list.filter(
+          (s: any) =>
+            s.imei1?.toLowerCase().includes(q) ||
+            s.imei2?.toLowerCase().includes(q) ||
+            s.serialNo?.toLowerCase().includes(q) ||
+            s.productName?.toLowerCase().includes(q)
+        );
+      }
+      return { success: true, data: list };
+    },
     searchSerials: async (q: string) => ({
       success: true,
-      data: (readStore()?.serials || []).filter((s) => JSON.stringify(s).toLowerCase().includes(q.toLowerCase())),
+      data: (readStore()?.serials || []).filter((s) => JSON.stringify(s).toLowerCase().includes(String(q || '').toLowerCase())),
     }),
+    createSerial: async ({ input }: { input: any }) => {
+      const store = readStore();
+      if (!store) return { success: false, error: 'لا يوجد متجر مفعل' };
+      const imei1 = String(input.imei1 || '').trim();
+      const imei2 = input.imei2 ? String(input.imei2).trim() : null;
+      if (!imei1) return { success: false, error: 'رقم IMEI الأساسي مطلوب' };
+      if (imei2 && imei2 === imei1) return { success: false, error: 'رقم IMEI الثاني لا يمكن أن يطابق الأول' };
+      if ((store.serials || []).some((s: any) => s.imei1 === imei1 || s.imei2 === imei1 || (imei2 && (s.imei1 === imei2 || s.imei2 === imei2)))) {
+        return { success: false, error: 'رقم IMEI مسجل بالفعل لجهاز آخر' };
+      }
+      if (input.batteryHealth != null && (input.batteryHealth < 0 || input.batteryHealth > 100)) {
+        return { success: false, error: 'نسبة البطارية يجب أن تكون بين 0 و 100' };
+      }
+      let prod: any = null;
+      let variant: any = null;
+      for (const p of store.products) {
+        const v = (p.variants || []).find((x: any) => x.id === Number(input.variantId));
+        if (v) {
+          prod = p;
+          variant = v;
+          break;
+        }
+      }
+      if (!variant) return { success: false, error: 'الصنف المختار غير موجود' };
+      const rec = {
+        id: nextSeqId(store, 'serial'),
+        uuid: uuid(),
+        variantId: variant.id,
+        imei1,
+        imei2,
+        serialNo: input.serialNo ? String(input.serialNo).trim() : null,
+        condition: input.condition || 'new',
+        batteryHealth: input.batteryHealth ?? null,
+        status: 'in_stock',
+        warrantyMonths: Math.max(0, Number(input.warrantyMonths ?? 12)),
+        saleItemId: null,
+        notes: input.notes || null,
+        createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        productName: prod.name_ar,
+        variantName: variant.name || 'الافتراضي',
+        salePrice: variant.sale_price || 0,
+      };
+      store.serials.unshift(rec);
+      queueOp(store, 'device_serials', rec.uuid, 'upsert', rec);
+      saveAndSync(store);
+      return { success: true, data: rec };
+    },
+    updateSerialStatus: async ({ id, status, saleItemId }: { id: number; status: string; saleItemId?: number | null }) => {
+      const store = readStore();
+      const s = store?.serials.find((x: any) => x.id === id);
+      if (!store || !s) return { success: false, error: 'السيريال غير موجود' };
+      s.status = status;
+      if (status === 'in_stock' || status === 'returned') {
+        s.saleItemId = null;
+      } else if (saleItemId !== undefined) {
+        s.saleItemId = saleItemId;
+      }
+      saveAndSync(store);
+      return { success: true, data: s };
+    },
 
     // =====================================================
     // Reports, Audit, Backup & Web Printing
     // =====================================================
+    getDashboardReport: async () => {
+      const store = readStore();
+      const today = new Date().toISOString().slice(0, 10);
+      const todaySales = (store?.sales || []).filter((s) => s.status === 'completed' && String(s.created_at || '').startsWith(today));
+      const today_sales_piasters = todaySales.reduce((acc, s) => acc + (s.total || 0), 0);
+      const today_net_profit_piasters = todaySales.reduce(
+        (acc, s) => acc + (s.items || []).reduce((k: number, it: any) => k + (it.unit_price - (it.unit_cost || 0)) * (it.qty || 1) - (it.discount_amount || 0), 0),
+        0
+      );
+      const activeShift = store?.shifts.find((s) => s.status === 'open') || null;
+      return {
+        success: true,
+        data: {
+          today_sales_piasters,
+          today_invoices_count: todaySales.length,
+          avg_basket_size_piasters: todaySales.length ? Math.round(today_sales_piasters / todaySales.length) : 0,
+          today_net_profit_piasters,
+          low_stock_count: (store?.products || []).filter((p) => p.is_active !== 0 && (p.variants?.[0]?.total_stock || 0) <= (p.variants?.[0]?.min_stock || 0)).length,
+          expiring_soon_count: 0,
+          active_shift: activeShift
+            ? {
+                id: activeShift.id,
+                cashier_name: activeShift.cashier_name || 'الكاشير',
+                opened_at: activeShift.opened_at,
+                current_cash_piasters: activeShift.opening_balance || 0,
+              }
+            : null,
+          top_products_today: [],
+          hourly_sales_today: [],
+        },
+      };
+    },
+
     getDailyReport: async () => {
       const store = readStore();
-      const sales = store?.sales || [];
+      const sales = (store?.sales || []).filter((s) => s.status === 'completed');
       const total_net_sales = sales.reduce((s, x) => s + (x.total || 0), 0);
       const total_discounts = sales.reduce((s, x) => s + (x.discount_amount || 0), 0);
       const total_gross_profit = sales.reduce(
@@ -2527,13 +3657,56 @@ export function createWebElectronBridge(): Record<string, any> {
 
     getProfitLossReport: async () => {
       const store = readStore();
-      const sales = store?.sales || [];
-      const gross_profit = sales.reduce(
-        (s, x) => s + (x.items || []).reduce((k: number, it: any) => k + (it.unit_price - (it.unit_cost || 0)) * it.qty, 0),
+      const sales = (store?.sales || []).filter((s) => s.status === 'completed');
+      const gross_sales = sales.reduce((s, x) => s + (x.total || 0), 0);
+      const sales_returns = (store?.returns || []).reduce((s, r) => s + (r.total_refund || 0), 0);
+      const cogs = sales.reduce(
+        (s, x) => s + (x.items || []).reduce((k: number, it: any) => k + (it.unit_cost || 0) * (it.qty || 1), 0),
+        0
+      );
+      const gross_profit = gross_sales - sales_returns - cogs;
+      const wallet_commissions_revenue = (store?.walletTransactions || []).reduce(
+        (s, t) => s + Number(t.fee_commission || 0),
         0
       );
       const expenses = (store?.cashMovements || []).filter((m) => m.type === 'expense').reduce((s, m) => s + Math.abs(m.amount), 0);
-      return { success: true, data: { gross_profit, net_profit: gross_profit - expenses, operating_expenses_total: expenses } };
+      return {
+        success: true,
+        data: {
+          gross_sales,
+          sales_returns,
+          net_revenue: gross_sales - sales_returns,
+          cogs,
+          gross_profit,
+          wallet_commissions_revenue,
+          operating_expenses_total: expenses,
+          net_profit: gross_profit + wallet_commissions_revenue - expenses,
+        },
+      };
+    },
+
+    getCashFlowReport: async () => {
+      const store = readStore();
+      const movs = store?.cashMovements || [];
+      const sumBy = (pred: (m: any) => boolean) => movs.filter(pred).reduce((s, m) => s + Math.abs(m.amount || 0), 0);
+      const cash_sales = sumBy((m) => m.type === 'sale');
+      const wallet_cash_in = sumBy((m) => m.type === 'deposit' && m.ref_type === 'wallet_cash_in');
+      const cash_deposits = sumBy((m) => m.type === 'deposit' && m.ref_type !== 'wallet_cash_in');
+      const cash_refunds = sumBy((m) => m.type === 'refund' && !['sale_void', 'repair_cancel'].includes(m.ref_type));
+      const operating_expenses = sumBy((m) => m.type === 'expense');
+      const cash_purchases = sumBy((m) => m.type === 'withdrawal' && ['purchase', 'used_phone_purchase'].includes(m.ref_type));
+      const wallet_cash_out = sumBy((m) => m.type === 'withdrawal' && m.ref_type === 'wallet_cash_out');
+      const cash_withdrawals = sumBy((m) => m.type === 'withdrawal' && !['purchase', 'used_phone_purchase', 'wallet_cash_out', 'supplier_payment'].includes(m.ref_type));
+      const total_inflow = cash_sales + wallet_cash_in + cash_deposits;
+      const total_outflow = cash_refunds + operating_expenses + cash_purchases + wallet_cash_out + cash_withdrawals;
+      return {
+        success: true,
+        data: {
+          inflows: { cash_sales, customer_debt_collections: 0, cash_deposits, wallet_cash_in, total_inflow },
+          outflows: { cash_refunds, operating_expenses, supplier_debt_payments: 0, cash_purchases, wallet_cash_out, cash_withdrawals, total_outflow },
+          net_cash_flow: total_inflow - total_outflow,
+        },
+      };
     },
 
     getPaymentMethodsReport: async () => {

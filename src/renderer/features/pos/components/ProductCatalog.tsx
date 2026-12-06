@@ -300,7 +300,7 @@ export function ProductCatalogComponent({
       >
         {categoriesWithCounts.map(([cat, count]) => {
           const isSelected = selectedCategory === cat;
-          const icon = categoryIconMap[cat] || 'inventory_2';
+          const icon = resolveCategoryIcon(cat);
           return (
             <button
               key={cat}

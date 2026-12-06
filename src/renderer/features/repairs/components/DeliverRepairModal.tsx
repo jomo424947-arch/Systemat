@@ -52,6 +52,7 @@ export function DeliverRepairModal({
   const currentTotal = finalLaborCost + (order.partsCost || 0);
   const netTotal = Math.max(0, currentTotal - discountAmount);
   const remainingToCollect = Math.max(0, netTotal - order.paidAmount);
+  const overpaymentRefund = Math.max(0, order.paidAmount - netTotal);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,8 +276,8 @@ export function DeliverRepairModal({
             <div
               style={{
                 marginTop: 6,
-                backgroundColor: 'rgba(52, 211, 153, 0.12)',
-                border: '1.5px solid #34D399',
+                backgroundColor: overpaymentRefund > 0 ? 'rgba(245, 158, 11, 0.12)' : 'rgba(52, 211, 153, 0.12)',
+                border: `1.5px solid ${overpaymentRefund > 0 ? '#F59E0B' : '#34D399'}`,
                 borderRadius: 10,
                 padding: '12px 16px',
                 display: 'flex',
@@ -285,13 +286,17 @@ export function DeliverRepairModal({
               }}
             >
               <div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>المبلغ المطلوب تحصيله وإضافته للخزينة الآن:</div>
-                <div style={{ fontSize: 11, color: '#34D399', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {overpaymentRefund > 0
+                    ? 'فائض عربون يُرد للعميل من الدرج الآن:'
+                    : 'المبلغ المطلوب تحصيله وإضافته للخزينة الآن:'}
+                </div>
+                <div style={{ fontSize: 11, color: overpaymentRefund > 0 ? '#F59E0B' : '#34D399', marginTop: 2 }}>
                   إجمالي التكلفة: {formatMoney(netTotal)} • المسدد: {formatMoney(order.paidAmount)}
                 </div>
               </div>
-              <div style={{ fontSize: 24, fontWeight: 900, color: '#34D399' }}>
-                {formatMoney(remainingToCollect)}
+              <div style={{ fontSize: 24, fontWeight: 900, color: overpaymentRefund > 0 ? '#F59E0B' : '#34D399' }}>
+                {formatMoney(overpaymentRefund > 0 ? overpaymentRefund : remainingToCollect)}
               </div>
             </div>
           </div>
@@ -390,7 +395,9 @@ export function DeliverRepairModal({
             <span>
               {remainingToCollect > 0
                 ? `سيتم إصدار فاتورة تسوية رقمية بقيمة ${formatMoney(remainingToCollect)} وإدراجها فوراً في سجل الفواتير وحركات الخزينة وتقرير الوردية اليومي.`
-                : 'تم سداد الحساب بالكامل مسبقاً، سيتم ترقية حالة الجهاز إلى "تم التسليم" وإصدار إيصال وضمان التسليم.'}
+                : overpaymentRefund > 0
+                  ? `قيمة العربون المدفوع سابقاً تتجاوز صافي الفاتورة بعد الخصم؛ سيتم رد فائض بقيمة ${formatMoney(overpaymentRefund)} نقداً للعميل من الدرج تلقائياً.`
+                  : 'تم سداد الحساب بالكامل مسبقاً، سيتم ترقية حالة الجهاز إلى "تم التسليم" وإصدار إيصال وضمان التسليم.'}
             </span>
           </div>
 

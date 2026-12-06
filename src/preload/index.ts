@@ -352,6 +352,8 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.CASH_GET_EXPENSES, filter),
   getShifts: (options?: any) =>
     ipcRenderer.invoke(IPC_CHANNELS.CASH_GET_SHIFTS, options),
+  getShiftHistory: (options?: any) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CASH_GET_SHIFTS, options),
   getShiftSummary: (shiftId: number) =>
     ipcRenderer.invoke(IPC_CHANNELS.CASH_GET_SHIFT_SUMMARY, shiftId),
   getExpenseCategories: () =>
@@ -456,7 +458,7 @@ const electronAPI = {
     ipcRenderer.invoke(IPC_CHANNELS.SERIALS_SEARCH, query),
   createSerial: (params: { input: CreateDeviceSerialInput; userId: number }) =>
     ipcRenderer.invoke(IPC_CHANNELS.SERIALS_CREATE, params),
-  updateSerialStatus: (params: { id: number; status: DeviceSerialStatus; saleItemId?: number }) =>
+  updateSerialStatus: (params: { id: number; status: DeviceSerialStatus; saleItemId?: number | null }) =>
     ipcRenderer.invoke(IPC_CHANNELS.SERIALS_UPDATE_STATUS, params),
 
   // ==========================================

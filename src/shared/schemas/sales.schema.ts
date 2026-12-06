@@ -5,11 +5,14 @@ export const createSaleItemSchema = z.object({
   qty: z.number().int().positive(),
   unit_price: z.number().int().nonnegative(),
   discount_amount: z.number().int().nonnegative().default(0),
+  serial_id: z.number().int().positive().optional().nullable(),
+  serial_imei: z.string().trim().min(1).optional().nullable(),
 });
 
 export const createSalePaymentSchema = z.object({
   method: z.enum(['cash', 'card', 'wallet', 'credit']),
   amount: z.number().int().positive(),
+  note: z.string().optional().nullable(),
 });
 
 export const createSaleSchema = z.object({

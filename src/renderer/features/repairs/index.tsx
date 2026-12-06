@@ -229,6 +229,7 @@ export function RepairsScreen(): React.ReactElement {
             <option value="all">جميع الحالات</option>
             <option value="received">تم الاستلام</option>
             <option value="inspecting">قيد الفحص</option>
+            <option value="pending_approval">بانتظار الموافقة</option>
             <option value="in_progress">جاري الإصلاح</option>
             <option value="ready">جاهز للتسليم</option>
             <option value="delivered">تم التسليم</option>
@@ -421,7 +422,22 @@ export function RepairsScreen(): React.ReactElement {
 
                       {/* المتبقي */}
                       <td style={{ padding: '12px 14px' }}>
-                        {hasRemaining ? (
+                        {order.status === 'cancelled' ? (
+                          <span
+                            style={{
+                              backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                              color: '#EF4444',
+                              border: '1px solid rgba(239, 68, 68, 0.3)',
+                              padding: '2px 8px',
+                              borderRadius: 6,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              display: 'inline-block',
+                            }}
+                          >
+                            ملغي
+                          </span>
+                        ) : hasRemaining ? (
                           <span
                             style={{
                               backgroundColor: 'var(--color-primary-light)',
@@ -534,6 +550,7 @@ export function RepairsScreen(): React.ReactElement {
         <RepairDetailsModal
           orderId={selectedOrderId}
           userId={currentUserId}
+          shiftId={activeShiftId}
           onClose={() => setSelectedOrderId(null)}
           onUpdate={fetchRepairs}
         />

@@ -92,6 +92,15 @@ export class UsedPhonesService {
       .all(...params, limit) as UsedPhonePurchase[];
   }
 
+  private resolveUserId(db: Database.Database, proposedUserId?: number): number {
+    if (proposedUserId && proposedUserId > 0) {
+      const u = db.prepare('SELECT id FROM users WHERE id = ?').get(proposedUserId) as { id: number } | undefined;
+      if (u) return u.id;
+    }
+    const firstUser = db.prepare('SELECT id FROM users ORDER BY id ASC LIMIT 1').get() as { id: number } | undefined;
+    return firstUser ? firstUser.id : 1;
+  }
+
   public create(input: CreateUsedPhonePurchaseInput): UsedPhonePurchase {
     const db = this.getDb();
 
@@ -101,8 +110,9 @@ export class UsedPhonesService {
     if (!input.seller_phone?.trim()) {
       throw new Error('رقم هاتف البائع مطلوب');
     }
+    let cleanNid: string | null = null;
     if (input.seller_national_id?.trim()) {
-      const cleanNid = input.seller_national_id.trim().replace(/\s+/g, '');
+      cleanNid = input.seller_national_id.trim().replace(/\s+/g, '');
       if (!/^\d{10,20}$/.test(cleanNid)) {
         throw new Error('الرقم القومي / رقم الهوية غير صالح (يرجى إدخال أرقام فقط، 14 رقماً للهوية المصرية)');
       }
@@ -114,25 +124,65 @@ export class UsedPhonesService {
     if (!imei1) {
       throw new Error('رقم السيريال / IMEI الأساسي مطلوب');
     }
+    const imei2 = input.imei_2?.trim() || null;
+    if (imei2 && imei2 === imei1) {
+      throw new Error('لا يمكن أن يتطابق رقم IMEI 2 مع رقم IMEI 1');
+    }
     if (!Number.isFinite(input.purchase_price) || input.purchase_price < 0) {
       throw new Error('سعر الشراء غير صالح');
     }
+    if (
+      input.suggested_sale_price !== undefined &&
+      (!Number.isFinite(input.suggested_sale_price) || input.suggested_sale_price < 0)
+    ) {
+      throw new Error('سعر البيع المقترح غير صالح');
+    }
+
+    const purchasePrice = Math.round(input.purchase_price);
+    const suggestedSalePrice = Math.round(
+      input.suggested_sale_price !== undefined && input.suggested_sale_price > 0
+        ? input.suggested_sale_price
+        : purchasePrice
+    );
 
     return db.transaction(() => {
-      // توليد كود عقد الشراء التسلسلي USE-1001
-      db.prepare(`
-        INSERT INTO counters (name, value) VALUES ('used_purchase_seq', 1001)
-        ON CONFLICT(name) DO UPDATE SET value = value + 1
-      `).run();
-      const seqRow = db
+      const effectiveUserId = this.resolveUserId(db, input.user_id);
+
+      // منع شراء نفس الجهاز المستعمل وهو لا يزال متاحاً بالمخزون بالفعل
+      const existingSerial = db
+        .prepare('SELECT id, status FROM device_serials WHERE imei_1 = ? OR imei_2 = ?')
+        .get(imei1, imei1) as { id: number; status: string } | undefined;
+      if (input.add_to_inventory !== false && existingSerial && existingSerial.status === 'in_stock') {
+        throw new Error(`الجهاز برقم IMEI (${imei1}) مسجل بالفعل ومتاح في المخزون حالياً`);
+      }
+
+      // توليد كود عقد الشراء التسلسلي المحصن ضد التصادم (يبدأ من USE-1001)
+      const maxRow = db
+        .prepare('SELECT COALESCE(MAX(seq_no), 0) AS max_seq FROM used_phone_purchases')
+        .get() as { max_seq: number };
+      const counterRow = db
         .prepare("SELECT value FROM counters WHERE name = 'used_purchase_seq'")
-        .get() as { value: number };
-      const seqNo = seqRow.value;
+        .get() as { value: number } | undefined;
+      let seqNo = Math.max(1001, (counterRow?.value ?? 0) + 1, maxRow.max_seq + 1);
+      while (
+        db
+          .prepare('SELECT 1 FROM used_phone_purchases WHERE seq_no = ? OR purchase_code = ?')
+          .get(seqNo, `USE-${seqNo}`)
+      ) {
+        seqNo++;
+      }
+      db.prepare("INSERT OR REPLACE INTO counters (name, value) VALUES ('used_purchase_seq', ?)").run(seqNo);
       const purchaseCode = `USE-${seqNo}`;
       const uuid = crypto.randomUUID();
 
       let shiftId = input.shift_id ?? null;
-      if (input.deduct_from_cash !== false && input.purchase_price > 0) {
+      if (shiftId) {
+        const openCheck = db
+          .prepare("SELECT id FROM shifts WHERE id = ? AND status = 'open'")
+          .get(shiftId) as { id: number } | undefined;
+        if (!openCheck) shiftId = null;
+      }
+      if (input.deduct_from_cash !== false && purchasePrice > 0) {
         if (!shiftId) {
           const openShift = db
             .prepare("SELECT id FROM shifts WHERE status = 'open' ORDER BY id DESC LIMIT 1")
@@ -144,7 +194,7 @@ export class UsedPhonesService {
             .prepare(
               "INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, notes) VALUES (?, ?, 0, 'open', datetime('now'), 'وردية تلقائية لشراء المستعمل')"
             )
-            .run(crypto.randomUUID(), input.user_id);
+            .run(crypto.randomUUID(), effectiveUserId);
           shiftId = Number(shiftRes.lastInsertRowid);
         }
       }
@@ -154,41 +204,42 @@ export class UsedPhonesService {
           INSERT INTO used_phone_purchases (
             uuid, seq_no, purchase_code, seller_name, seller_national_id, seller_phone,
             device_brand, device_model, imei_1, imei_2, serial_no, device_condition,
-            purchase_price, suggested_sale_price, user_id, shift_id, notes, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            purchase_price, suggested_sale_price, user_id, shift_id, notes, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
         `)
         .run(
           uuid,
           seqNo,
           purchaseCode,
           input.seller_name.trim(),
-          input.seller_national_id?.trim() || null,
+          cleanNid,
           input.seller_phone.trim(),
           input.device_brand.trim(),
           input.device_model.trim(),
           imei1,
-          input.imei_2?.trim() || null,
+          imei2,
           input.serial_no?.trim() || null,
           input.device_condition?.trim() || 'مستعمل بحالة جيدة',
-          Math.round(input.purchase_price),
-          Math.round(input.suggested_sale_price || input.purchase_price),
-          input.user_id,
+          purchasePrice,
+          suggestedSalePrice,
+          effectiveUserId,
           shiftId,
           input.notes?.trim() || null
         );
       const purchaseId = Number(res.lastInsertRowid);
 
       // خصم قيمة شراء الجهاز المستعمل من الدرج النقدي
-      if (input.deduct_from_cash !== false && input.purchase_price > 0 && shiftId) {
+      if (input.deduct_from_cash !== false && purchasePrice > 0 && shiftId) {
         db.prepare(`
-          INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
-          VALUES (?, ?, 'withdrawal', ?, 'used_phone_purchase', ?, ?, datetime('now'))
+          INSERT INTO cash_movements (uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at)
+          VALUES (?, ?, ?, 'withdrawal', ?, 'used_phone_purchase', ?, ?, datetime('now'), datetime('now'))
         `).run(
+          crypto.randomUUID(),
           shiftId,
-          input.user_id,
-          -Math.abs(Math.round(input.purchase_price)),
+          effectiveUserId,
+          -Math.abs(purchasePrice),
           purchaseId,
-          `شراء جهاز مستعمل [${purchaseCode}]: ${input.device_brand} ${input.device_model} - ${input.seller_name}`
+          `شراء جهاز مستعمل [${purchaseCode}]: ${input.device_brand.trim()} ${input.device_model.trim()} - ${input.seller_name.trim()}`
         );
       }
 
@@ -200,7 +251,7 @@ export class UsedPhonesService {
           | undefined;
         if (!catRow) {
           const catRes = db
-            .prepare("INSERT INTO categories (uuid, name, is_active, created_at) VALUES (?, ?, 1, datetime('now'))")
+            .prepare("INSERT INTO categories (uuid, name, is_active, created_at, updated_at) VALUES (?, ?, 1, datetime('now'), datetime('now'))")
             .run(crypto.randomUUID(), catName);
           catRow = { id: Number(catRes.lastInsertRowid) };
         }
@@ -216,29 +267,47 @@ export class UsedPhonesService {
 
         const varRes = db
           .prepare(`
-            INSERT INTO product_variants (uuid, product_id, name, sku, sale_price, min_stock, is_active)
-            VALUES (?, ?, ?, ?, ?, 0, 1)
+            INSERT INTO product_variants (uuid, product_id, name, sku, sale_price, min_stock, is_active, updated_at)
+            VALUES (?, ?, ?, ?, ?, 0, 1, datetime('now'))
           `)
           .run(
             crypto.randomUUID(),
             productId,
             input.device_condition?.trim() || 'مستعمل',
             purchaseCode,
-            Math.round(input.suggested_sale_price || input.purchase_price)
+            suggestedSalePrice
           );
         const variantId = Number(varRes.lastInsertRowid);
 
-        db.prepare('INSERT OR IGNORE INTO product_barcodes (variant_id, barcode, is_internal) VALUES (?, ?, 1)').run(
-          variantId,
-          imei1
-        );
+        // ربط الباركود بالـ IMEI (أو تحريره لو كان مربوطاً بصنف قديم نفد مخزونه، وإضافة كود العقد كبديل احتياطي)
+        const existingBarcode = db
+          .prepare('SELECT id, variant_id FROM product_barcodes WHERE barcode = ?')
+          .get(imei1) as { id: number; variant_id: number } | undefined;
+        if (existingBarcode) {
+          const oldStock = db
+            .prepare('SELECT COALESCE(SUM(qty_remaining), 0) AS qty FROM batches WHERE variant_id = ?')
+            .get(existingBarcode.variant_id) as { qty: number };
+          if ((oldStock?.qty ?? 0) <= 0) {
+            db.prepare(
+              "UPDATE product_barcodes SET variant_id = ?, updated_at = datetime('now') WHERE id = ?"
+            ).run(variantId, existingBarcode.id);
+          } else {
+            db.prepare(
+              "INSERT OR IGNORE INTO product_barcodes (uuid, variant_id, barcode, is_internal, updated_at) VALUES (?, ?, ?, 1, datetime('now'))"
+            ).run(crypto.randomUUID(), variantId, purchaseCode);
+          }
+        } else {
+          db.prepare(
+            "INSERT INTO product_barcodes (uuid, variant_id, barcode, is_internal, updated_at) VALUES (?, ?, ?, 1, datetime('now'))"
+          ).run(crypto.randomUUID(), variantId, imei1);
+        }
 
         const batchRes = db
           .prepare(`
             INSERT INTO batches (uuid, variant_id, batch_no, expiry_date, unit_cost, qty_remaining, received_at, updated_at)
             VALUES (?, ?, ?, NULL, ?, 0, datetime('now'), datetime('now'))
           `)
-          .run(crypto.randomUUID(), variantId, purchaseCode, Math.round(input.purchase_price));
+          .run(crypto.randomUUID(), variantId, purchaseCode, purchasePrice);
         const batchId = Number(batchRes.lastInsertRowid);
 
         db.prepare(`
@@ -248,38 +317,58 @@ export class UsedPhonesService {
           crypto.randomUUID(),
           batchId,
           purchaseId,
-          input.user_id,
+          effectiveUserId,
           `إدخال جهاز مستعمل للمخزون [${purchaseCode}]`
         );
 
-        // تسجيل في سجل السيريالات إذا لم يكن مكرراً
-        const existingSerial = db.prepare('SELECT id FROM device_serials WHERE imei_1 = ?').get(imei1);
-        if (!existingSerial) {
+        // تسجيل في سجل السيريالات أو إعادة تفعيله إذا كان الجهاز مباعاً سابقاً وأعيد شراؤه مستعملاً
+        if (existingSerial) {
           db.prepare(`
-            INSERT INTO device_serials (
-              variant_id, imei_1, imei_2, serial_no, condition, status, warranty_months, notes, created_at
-            ) VALUES (?, ?, ?, ?, 'used_good', 'in_stock', 0, ?, datetime('now'))
+            UPDATE device_serials
+            SET variant_id = ?,
+                imei_2 = COALESCE(?, imei_2),
+                serial_no = COALESCE(?, serial_no),
+                condition = 'used_good',
+                status = 'in_stock',
+                warranty_months = 0,
+                sale_item_id = NULL,
+                notes = ?,
+                updated_at = datetime('now')
+            WHERE id = ?
           `).run(
             variantId,
-            imei1,
-            input.imei_2?.trim() || null,
+            imei2,
             input.serial_no?.trim() || null,
-            `عقد شراء مستعمل ${purchaseCode} - البائع: ${input.seller_name}`
+            `إعادة شراء مستعمل ${purchaseCode} - البائع: ${input.seller_name.trim()}`,
+            existingSerial.id
+          );
+        } else {
+          db.prepare(`
+            INSERT INTO device_serials (
+              uuid, variant_id, imei_1, imei_2, serial_no, condition, status, warranty_months, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'used_good', 'in_stock', 0, ?, datetime('now'), datetime('now'))
+          `).run(
+            crypto.randomUUID(),
+            variantId,
+            imei1,
+            imei2,
+            input.serial_no?.trim() || null,
+            `عقد شراء مستعمل ${purchaseCode} - البائع: ${input.seller_name.trim()}`
           );
         }
       }
 
       this.auditService.log(
         {
-          userId: input.user_id,
+          userId: effectiveUserId,
           action: 'USED_PHONE_PURCHASED',
           entityType: 'used_phone_purchases',
           entityId: purchaseId,
           details: {
             purchase_code: purchaseCode,
             imei_1: imei1,
-            purchase_price: input.purchase_price,
-            seller_name: input.seller_name,
+            purchase_price: purchasePrice,
+            seller_name: input.seller_name.trim(),
           },
         },
         db

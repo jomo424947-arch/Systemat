@@ -12,5 +12,7 @@ export interface CartLineItem {
   withdrawalDays?: number | null;
   activeIngredient?: string | null;
   unit?: string | null;
+  serialId?: number | null;
   serialImei?: string | null;
+  warrantyMonths?: number | null;
 }

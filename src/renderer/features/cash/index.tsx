@@ -94,8 +94,9 @@ export function CashScreen(): React.ReactElement {
         }
       }
 
-      if (electron.getShiftHistory) {
-        const histRes = await electron.getShiftHistory({ limit: 30 });
+      const getShiftsFn = electron.getShifts || electron.getShiftHistory;
+      if (getShiftsFn) {
+        const histRes = await getShiftsFn({ limit: 30 });
         if (histRes?.success && Array.isArray(histRes.data)) {
           setShiftHistory(histRes.data);
         }

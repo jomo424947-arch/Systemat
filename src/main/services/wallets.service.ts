@@ -115,15 +115,47 @@ export class WalletsService {
       .all(...params, limit) as WalletTransaction[];
   }
 
+  private resolveUserId(db: Database.Database, proposedUserId?: number): number {
+    if (proposedUserId && proposedUserId > 0) {
+      const u = db.prepare('SELECT id FROM users WHERE id = ?').get(proposedUserId) as { id: number } | undefined;
+      if (u) return u.id;
+    }
+    const firstUser = db.prepare('SELECT id FROM users ORDER BY id ASC LIMIT 1').get() as { id: number } | undefined;
+    return firstUser ? firstUser.id : 1;
+  }
+
   public create(input: CreateWalletTransactionInput): WalletTransaction {
     const db = this.getDb();
+    const allowedWallets = new Set<WalletType>([
+      'vodafone_cash',
+      'instapay',
+      'orange_cash',
+      'etisalat_cash',
+      'we_pay',
+      'other',
+    ]);
+    if (!allowedWallets.has(input.wallet_type)) {
+      throw new Error('نوع المحفظة الإلكترونية غير صالح');
+    }
+    if (input.tx_type !== 'cash_in' && input.tx_type !== 'cash_out') {
+      throw new Error('نوع معاملة المحفظة غير صالح');
+    }
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
       throw new Error('مبلغ المعاملة يجب أن يكون أكبر من الصفر');
     }
-    const fee = Math.max(0, Math.round(input.fee_commission ?? 0));
+    const rawFee = input.fee_commission ?? 0;
+    if (!Number.isFinite(rawFee) || rawFee < 0) {
+      throw new Error('قيمة العمولة لا يمكن أن تكون سالبة');
+    }
+    const fee = Math.round(rawFee);
     const amount = Math.round(input.amount);
+    if (input.tx_type === 'cash_out' && fee > amount) {
+      throw new Error('لا يمكن أن تتجاوز العمولة مبلغ السحب في عمليات صرف الكاش للعميل');
+    }
 
     return db.transaction(() => {
+      const effectiveUserId = this.resolveUserId(db, input.user_id);
+
       let shiftId = input.shift_id ?? undefined;
       if (shiftId) {
         const openRow = db
@@ -142,19 +174,20 @@ export class WalletsService {
           .prepare(
             "INSERT INTO shifts (uuid, user_id, opening_balance, status, opened_at, notes) VALUES (?, ?, 0, 'open', datetime('now'), 'وردية تلقائية للمحافظ')"
           )
-          .run(crypto.randomUUID(), input.user_id);
+          .run(crypto.randomUUID(), effectiveUserId);
         shiftId = Number(res.lastInsertRowid);
       }
 
       const txRes = db
         .prepare(`
           INSERT INTO wallet_transactions (
-            shift_id, user_id, wallet_type, tx_type, customer_phone, amount, fee_commission, notes, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            uuid, shift_id, user_id, wallet_type, tx_type, customer_phone, amount, fee_commission, notes, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
         `)
         .run(
+          crypto.randomUUID(),
           shiftId,
-          input.user_id,
+          effectiveUserId,
           input.wallet_type,
           input.tx_type,
           input.customer_phone?.trim() || null,
@@ -169,11 +202,12 @@ export class WalletsService {
       // cash_out: العميل يحول للمحل رصيد محفظة ويستلم كاش من الدرج (يُخصم صافي المبلغ بعد العمولة)
       if (input.tx_type === 'cash_in') {
         db.prepare(`
-          INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
-          VALUES (?, ?, 'deposit', ?, 'wallet_cash_in', ?, ?, datetime('now'))
+          INSERT INTO cash_movements (uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at)
+          VALUES (?, ?, ?, 'deposit', ?, 'wallet_cash_in', ?, ?, datetime('now'), datetime('now'))
         `).run(
+          crypto.randomUUID(),
           shiftId,
-          input.user_id,
+          effectiveUserId,
           amount + fee,
           txId,
           `إيداع/تحويل محفظة (${input.wallet_type}) ${input.customer_phone || ''}`.trim()
@@ -182,11 +216,12 @@ export class WalletsService {
         const netCashOut = Math.max(0, amount - fee);
         if (netCashOut > 0) {
           db.prepare(`
-            INSERT INTO cash_movements (shift_id, user_id, type, amount, ref_type, ref_id, note, created_at)
-            VALUES (?, ?, 'withdrawal', ?, 'wallet_cash_out', ?, ?, datetime('now'))
+            INSERT INTO cash_movements (uuid, shift_id, user_id, type, amount, ref_type, ref_id, note, created_at, updated_at)
+            VALUES (?, ?, ?, 'withdrawal', ?, 'wallet_cash_out', ?, ?, datetime('now'), datetime('now'))
           `).run(
+            crypto.randomUUID(),
             shiftId,
-            input.user_id,
+            effectiveUserId,
             -netCashOut,
             txId,
             `سحب كاش من محفظة (${input.wallet_type}) ${input.customer_phone || ''}`.trim()
@@ -196,7 +231,7 @@ export class WalletsService {
 
       this.auditService.log(
         {
-          userId: input.user_id,
+          userId: effectiveUserId,
           action: 'WALLET_TX_CREATED',
           entityType: 'wallet_transactions',
           entityId: txId,

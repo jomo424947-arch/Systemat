@@ -216,11 +216,14 @@ export class ReceiptPrinter {
     const itemsHtml = items
       .map((it) => {
         const showVariant = !isDefaultVariant(it.variant_name);
+        const serialImei = it.serial_imei ? String(it.serial_imei).trim() : '';
+        const warrantyMonths = it.warranty_months != null && it.warranty_months > 0 ? it.warranty_months : 0;
         return `
         <tr class="item-row">
           <td style="width: 44%; padding: 5px 2px; text-align: right; word-break: break-word;">
             <div class="item-name">${escapeHtml(it.product_name)}</div>
             ${showVariant ? `<div class="item-variant">▫ ${escapeHtml(it.variant_name)}</div>` : ''}
+            ${serialImei ? `<div class="item-variant" style="font-family: monospace; direction: ltr; text-align: right;">IMEI: ${escapeHtml(serialImei)}${warrantyMonths ? ` | ضمان ${escapeHtml(warrantyMonths)} شهر` : ''}</div>` : ''}
           </td>
           <td style="width: 14%; padding: 5px 2px; text-align: center; vertical-align: top; font-weight: 700;">
             ${escapeHtml(it.qty)}
@@ -414,6 +417,13 @@ export class ReceiptPrinter {
           </div>`
         : ''
       }
+          ${sale.notes && sale.notes.trim()
+        ? `
+          <div style="font-size: 9.5px; color: #333; border-top: 1px dotted #ccc; margin-top: 4px; padding-top: 3px;">
+            <strong>ملاحظات:</strong> ${escapeHtml(sale.notes.trim())}
+          </div>`
+        : ''
+      }
         </div>
 
         <div class="barcode-section">
@@ -445,9 +455,32 @@ export class ReceiptPrinter {
     const cfg = config ?? this.getReceiptConfig();
     const printableWidthMm = cfg.widthMm >= 80 ? 72 : 48;
     const isDelivered = repair.status === 'delivered';
+    const isCancelled = repair.status === 'cancelled';
     const safeCurrency = escapeHtml(cfg.currency);
     const safeLogo = cfg.logoDataUrl && cfg.logoDataUrl.startsWith('data:image/') ? cfg.logoDataUrl : '';
     const termsHtml = (cfg.repairTerms || []).map((t) => `<li>${escapeHtml(t)}</li>`).join('');
+    const parts = Array.isArray(repair.parts) ? repair.parts : [];
+    const partsHtml = parts.length > 0
+      ? `
+        <div class="sec">
+          <div style="font-weight:800;margin-bottom:3px">قطع الغيار المستبدلة:</div>
+          ${parts
+            .map(
+              (pt) => `
+              <div class="row" style="font-size:10px">
+                <span>${escapeHtml(pt.itemName)} × ${escapeHtml(pt.qty)}</span>
+                <strong>${escapeHtml(formatPiastersToPounds(pt.qty * pt.unitPrice))} ${safeCurrency}</strong>
+              </div>`
+            )
+            .join('')}
+        </div>
+      `
+      : '';
+    const badgeLabel = isCancelled
+      ? 'إيصال إلغاء / تعذر إصلاح'
+      : isDelivered
+        ? 'فاتورة تسليم وضمان صيانة'
+        : 'إيصال استلام صيانة وعربون';
 
     return `
       <!DOCTYPE html>
@@ -480,7 +513,7 @@ export class ReceiptPrinter {
           <div style="font-size:17px;font-weight:900">${escapeHtml(cfg.storeName)}</div>
           ${cfg.repairHeader ? `<div style="font-size:10.5px">${escapeHtml(cfg.repairHeader)}</div>` : ''}
           ${cfg.storePhone ? `<div style="font-size:10.5px;direction:ltr">${escapeHtml(cfg.storePhone)}</div>` : ''}
-          <div class="badge">${isDelivered ? 'فاتورة تسليم وضمان صيانة' : 'إيصال استلام صيانة وعربون'}</div>
+          <div class="badge">${badgeLabel}</div>
         </div>
 
         <div class="sec">
@@ -496,14 +529,16 @@ export class ReceiptPrinter {
           <div style="margin-top:5px;padding:4px;background:#f4f4f4;border-radius:4px"><strong>العطل:</strong> ${escapeHtml(repair.reportedIssue)}</div>
         </div>
 
+        ${partsHtml}
+
         <div class="sec">
           <div class="row"><span>التكلفة الإجمالية:</span><strong>${escapeHtml(formatPiastersToPounds(repair.totalCost || repair.estimatedCost))} ${safeCurrency}</strong></div>
           <div class="row"><span>العربون / المدفوع:</span><strong>${escapeHtml(formatPiastersToPounds(repair.paidAmount))} ${safeCurrency}</strong></div>
           <div class="row" style="font-size:12.5px;font-weight:900">
-            <span>${isDelivered ? 'الحالة:' : 'المتبقي عند التسليم:'}</span>
-            <span>${isDelivered ? 'خالص ومسدد' : `${escapeHtml(formatPiastersToPounds(repair.remainingAmount))} ${safeCurrency}`}</span>
+            <span>${isCancelled ? 'الحالة:' : isDelivered ? 'الحالة:' : 'المتبقي عند التسليم:'}</span>
+            <span>${isCancelled ? 'ملغي / تم رد العربون' : isDelivered ? 'خالص ومسدد' : `${escapeHtml(formatPiastersToPounds(repair.remainingAmount))} ${safeCurrency}`}</span>
           </div>
-          <div class="row"><span>فترة الضمان:</span><strong>${escapeHtml(repair.warrantyDays)} يوم</strong></div>
+          ${!isCancelled ? `<div class="row"><span>فترة الضمان:</span><strong>${escapeHtml(repair.warrantyDays)} يوم</strong></div>` : ''}
         </div>
 
         <div style="padding-top:7px;font-size:9.5px">

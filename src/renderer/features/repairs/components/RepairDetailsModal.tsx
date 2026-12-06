@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../../components/common/Button';
 import { Input } from '../../../components/common/Input';
+import { ConfirmDialog } from '../../../components/common/ConfirmDialog';
 import { formatMoney } from '../../../../shared/utils/money';
 import {
   RepairOrder,
@@ -33,6 +34,7 @@ import { DeliverRepairModal } from './DeliverRepairModal';
 interface RepairDetailsModalProps {
   orderId: number;
   userId: number;
+  shiftId?: number;
   onClose: () => void;
   onUpdate: () => void;
 }
@@ -53,6 +55,7 @@ const STATUS_CONFIG: Record<
 const STATUS_STEPS: RepairStatus[] = [
   'received',
   'inspecting',
+  'pending_approval',
   'in_progress',
   'ready',
   'delivered',
@@ -61,6 +64,7 @@ const STATUS_STEPS: RepairStatus[] = [
 export function RepairDetailsModal({
   orderId,
   userId,
+  shiftId,
   onClose,
   onUpdate,
 }: RepairDetailsModalProps): React.ReactElement {
@@ -70,6 +74,7 @@ export function RepairDetailsModal({
   const [isLoading, setIsLoading] = useState(true);
   const [showReceipt, setShowReceipt] = useState(false);
   const [showDeliverModal, setShowDeliverModal] = useState(false);
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   // حالة إضافة قطعة غيار
   const [showAddPart, setShowAddPart] = useState(false);
@@ -106,10 +111,20 @@ export function RepairDetailsModal({
 
   const handleStatusChange = async (newStatus: RepairStatus) => {
     if (!order) return;
+    if (order.status === 'delivered' || order.status === 'cancelled') return;
     if (newStatus === 'delivered') {
       setShowDeliverModal(true);
       return;
     }
+    if (newStatus === 'cancelled') {
+      setShowCancelConfirm(true);
+      return;
+    }
+    await executeStatusChange(newStatus);
+  };
+
+  const executeStatusChange = async (newStatus: RepairStatus) => {
+    if (!order) return;
     try {
       const res = await api.updateRepairStatus({
         id: order.id,
@@ -145,8 +160,8 @@ export function RepairDetailsModal({
     }
   };
 
-  const handleSelectProduct = (product: any) => {
-    const variant = product.variants?.[0];
+  const handleSelectProduct = (product: any, specificVariant?: any) => {
+    const variant = specificVariant || product.variants?.[0];
     if (!variant) return;
     const rawSalePrice = Number(variant.sale_price ?? variant.selling_price ?? variant.retail_price ?? 0);
     const batchUnitCost =
@@ -227,8 +242,13 @@ export function RepairDetailsModal({
   };
 
   const handleUpdateLabor = async () => {
-    if (!order) return;
-    const labor = Math.round(parseFloat(laborCostPounds) * 100);
+    if (!order || order.status === 'delivered' || order.status === 'cancelled') return;
+    const parsedLabor = parseFloat(laborCostPounds);
+    if (!Number.isFinite(parsedLabor) || parsedLabor < 0) {
+      toastError('يرجى إدخال قيمة مصنعية صحيحة (0 أو أكبر)');
+      return;
+    }
+    const labor = Math.round(parsedLabor * 100);
     setIsUpdatingLabor(true);
     try {
       const res = await api.updateRepair({
@@ -240,6 +260,8 @@ export function RepairDetailsModal({
         toastSuccess('تم تحديث أجر اليد والمصنعية');
         fetchOrder();
         onUpdate();
+      } else {
+        toastError(res?.error || 'تعذر تحديث المصنعية');
       }
     } catch (err: any) {
       toastError(err.message || 'تعذر تحديث المصنعية');
@@ -268,6 +290,7 @@ export function RepairDetailsModal({
   }
 
   const currentStatusConf = STATUS_CONFIG[order.status];
+  const isTerminal = order.status === 'delivered' || order.status === 'cancelled';
 
   return (
     <>
@@ -386,12 +409,13 @@ export function RepairDetailsModal({
                 مراحل الصيانة: اضغط للترقية الفورية للحالة
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
-                {STATUS_STEPS.map((step, idx) => {
+                {STATUS_STEPS.map((step) => {
                   const conf = STATUS_CONFIG[step];
                   const isCurrent = order.status === step;
                   return (
                     <button
                       key={step}
+                      disabled={isTerminal && !isCurrent}
                       onClick={() => handleStatusChange(step)}
                       style={{
                         flex: 1,
@@ -403,7 +427,8 @@ export function RepairDetailsModal({
                         backgroundColor: isCurrent ? conf.bg : 'var(--bg-surface)',
                         border: `1px solid ${isCurrent ? conf.border : 'var(--border-light)'}`,
                         color: isCurrent ? conf.color : 'var(--text-secondary)',
-                        cursor: 'pointer',
+                        cursor: isTerminal && !isCurrent ? 'not-allowed' : 'pointer',
+                        opacity: isTerminal && !isCurrent ? 0.45 : 1,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -417,6 +442,7 @@ export function RepairDetailsModal({
                   );
                 })}
                 <button
+                  disabled={isTerminal}
                   onClick={() => handleStatusChange('cancelled')}
                   style={{
                     padding: '8px 12px',
@@ -426,7 +452,8 @@ export function RepairDetailsModal({
                     backgroundColor: order.status === 'cancelled' ? 'rgba(239,68,68,0.15)' : 'var(--bg-surface)',
                     border: '1px solid #EF4444',
                     color: '#EF4444',
-                    cursor: 'pointer',
+                    cursor: isTerminal ? 'not-allowed' : 'pointer',
+                    opacity: isTerminal && order.status !== 'cancelled' ? 0.45 : 1,
                   }}
                 >
                   إلغاء / تعذر
@@ -524,6 +551,9 @@ export function RepairDetailsModal({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <input
                           type="number"
+                          min="0"
+                          step="0.5"
+                          disabled={isTerminal}
                           value={laborCostPounds}
                           onChange={(e) => setLaborCostPounds(e.target.value)}
                           style={{
@@ -535,13 +565,14 @@ export function RepairDetailsModal({
                             color: 'var(--text-main)',
                             fontSize: 12,
                             textAlign: 'center',
+                            opacity: isTerminal ? 0.6 : 1,
                           }}
                         />
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={handleUpdateLabor}
-                          disabled={isUpdatingLabor}
+                          disabled={isUpdatingLabor || isTerminal}
                           style={{ padding: '3px 8px', fontSize: 11 }}
                         >
                           حفظ
@@ -678,25 +709,39 @@ export function RepairDetailsModal({
                           boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.5)',
                         }}
                       >
-                        {partResults.map((p) => (
-                          <div
-                            key={p.id}
-                            onClick={() => handleSelectProduct(p)}
-                            style={{
-                              padding: '8px 12px',
-                              borderBottom: '1px solid var(--border-light)',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              fontSize: 12,
-                            }}
-                          >
-                            <span>{p.name_ar}</span>
-                            <span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                              {formatMoney(p.variants?.[0]?.retail_price || 0)}
-                            </span>
-                          </div>
-                        ))}
+                        {partResults.flatMap((p) =>
+                          (p.variants && p.variants.length > 0 ? p.variants : [null]).map((v: any, vIdx: number) => {
+                            if (!v) return null;
+                            const vPrice = Number(v.sale_price ?? v.selling_price ?? v.retail_price ?? 0);
+                            const vName = v.name || v.variant_name || '';
+                            const showVName = vName && vName !== 'الافتراضي';
+                            return (
+                              <div
+                                key={`${p.id}-${v.id || vIdx}`}
+                                onClick={() => handleSelectProduct(p, v)}
+                                style={{
+                                  padding: '8px 12px',
+                                  borderBottom: '1px solid var(--border-light)',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  fontSize: 12,
+                                }}
+                              >
+                                <span>
+                                  {p.name_ar} {showVName ? `(${vName})` : ''}{' '}
+                                  <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                                    [متاح: {v.total_stock ?? 0}]
+                                  </span>
+                                </span>
+                                <span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                                  {formatMoney(vPrice)}
+                                </span>
+                              </div>
+                            );
+                          })
+                        )}
                       </div>
                     )}
                   </div>
@@ -704,7 +749,7 @@ export function RepairDetailsModal({
                   {selectedVariant && (
                     <form onSubmit={handleAddPartSubmit} style={{ marginTop: 12 }}>
                       <div style={{ fontSize: 12, marginBottom: 8, color: '#34D399' }}>
-                        القطعة المحددة: {selectedVariant.productName} ({selectedVariant.variant_name || 'أساسي'})
+                        القطعة المحددة: {selectedVariant.productName} ({selectedVariant.resolvedVariantName || 'أساسي'}) — المتاح بالمخزون: {selectedVariant.total_stock ?? 0}
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 10, alignItems: 'flex-end' }}>
                         <div>
@@ -772,7 +817,7 @@ export function RepairDetailsModal({
                           {formatMoney(p.qty * p.unitPrice)}
                         </td>
                         <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                          {order.status !== 'delivered' && (
+                          {!isTerminal && (
                             <button
                               onClick={() => handleRemovePart(p.id)}
                               style={{
@@ -849,6 +894,7 @@ export function RepairDetailsModal({
         <DeliverRepairModal
           order={order}
           userId={userId}
+          shiftId={shiftId}
           onClose={() => setShowDeliverModal(false)}
           onSuccess={(deliveredOrder) => {
             setShowDeliverModal(false);
@@ -858,6 +904,20 @@ export function RepairDetailsModal({
           }}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={showCancelConfirm}
+        title="تأكيد إلغاء أمر الصيانة"
+        message={`هل أنت متأكد من إلغاء أمر الصيانة #${order.repairCode}؟ سيتم استرجاع كافة قطع الغيار المستهلكة إلى المخزون وإلغاء فاتورة العربون ورد أي مبلغ مدفوع للعميل.`}
+        confirmLabel="نعم، إلغاء الأمر"
+        cancelLabel="تراجع"
+        isDangerous
+        onConfirm={() => {
+          setShowCancelConfirm(false);
+          executeStatusChange('cancelled');
+        }}
+        onCancel={() => setShowCancelConfirm(false)}
+      />
     </>
   );
 }
